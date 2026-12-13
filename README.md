@@ -63,6 +63,7 @@ toutiao-ops/
 │   ├── analytics-works.md      # 作品数据 + 单个作品详情
 │   ├── analytics-fans.md       # 粉丝数据（含四大分布 + 偏好）
 │   ├── analytics-income.md     # 收益数据
+│   ├── collection-manage.md    # 合集管理（list/create/add、封面、入集资格）
 │   └── inspiration.md          # 创作灵感（活动 + 热点）
 │
 └── cli/                        # CLI 工具（npm: @openclaw-cn/toutiao-ops）
@@ -80,6 +81,8 @@ toutiao-ops/
         ├── content-manage.js   # 作品列表
         ├── comment-manage.js   # 评论列表/回复/点赞
         ├── analytics.js        # 数据分析（作品/粉丝/收益/单作品）
+        ├── collection-manage.js # 合集管理（list/create/add）
+        ├── topics.js           # 多话题解析/校验/回执汇总
         └── inspiration.js      # 创作灵感
 ```
 
@@ -163,6 +166,9 @@ npx toutiao-ops auth list
 | `analytics fans` | 粉丝画像 |
 | `analytics income` | 收益数据 |
 | `analytics content-detail` | 单个作品详情 |
+| `collection list` | 列出合集（平台接口含真实集数，2026-12-13 登录态实测） |
+| `collection create <name>` | 创建合集（1-20 字，同名幂等；--description 简介、--cover 封面 1280x720，未实测） |
+| `collection add <合集> <作品ID...>` | 作品加入合集，逐个核验（未实测） |
 | `inspiration` | 创作灵感 |
 
 详细参数请查阅 `references/` 目录下对应模块文档。
@@ -176,3 +182,10 @@ npx toutiao-ops auth list
 ## License
 
 MIT
+
+## CLI v0.3.3（2026-12-13）
+
+- 视频发布多话题：`--topic` 可重复/逗号分隔、`--topics` 逗号列表；回执 `topics_requested/applied/skipped` 如实报告（applied 只认 DOM 证据）。
+- 合集管理：`collection list|create|add` 子命令；发布 `--collection` 只选已有合集（选不到抛错），`--create-collection-if-missing` 尝试弹窗内新建；回执 `collection:{name,bound}`。
+- 平台限制：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集，须以 `collection list` 核数为准；存草稿不返回 `draft_id`（回执 `null`）。
+- 实测状态（2026-12-13 登录态）：`collection list` 已实测通过（走平台接口，返回真实集数）；仅 `collection create`/`add` 与发布弹窗内新建合集（`--create-collection-if-missing`）未经真实登录态实测，首次实跑后回填修正选择器。

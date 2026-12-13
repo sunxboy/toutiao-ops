@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.2.0
+version: 1.3.3
 icon: 📰
 metadata:
   clawdbot:
@@ -61,6 +61,7 @@ toutiao-ops auth list
 - 粉丝数据分析（含分布数据 + 粉丝偏好） -> `references/analytics-fans.md`
 - 收益数据分析（支持图文/视频收益筛选） -> `references/analytics-income.md`
 - 创作灵感（创作活动 + 热点推荐） -> `references/inspiration.md`
+- 合集管理（list/create/add、合集封面、入集资格限制） -> `references/collection-manage.md`
 
 ## 命令速查
 
@@ -72,7 +73,10 @@ toutiao-ops auth list
 | `toutiao-ops auth logout` | 清除指定账号的登录缓存 |
 | `toutiao-ops auth list` | 列出所有已保存的账号 |
 | `toutiao-ops publish article --title "..." --content "..."` | 发布文章（默认 Markdown 富文本排版，支持 --format / --content-file / --cover-mode 等） |
-| `toutiao-ops publish video --title "..." --file "path"` | 发布视频（支持 --topic / --cover / --gen-article / --visibility 等） |
+| `toutiao-ops publish video --title "..." --file "path"` | 发布视频（--topic 可重复/逗号分隔、--topics 列表、--collection / --create-collection-if-missing、--cover / --gen-article / --visibility 等） |
+| `toutiao-ops collection list` | 列出合集（平台接口含真实集数，2026-12-13 登录态实测） |
+| `toutiao-ops collection create <name>` | 创建合集（1-20 字，同名幂等；--description 简介、--cover 封面 1280x720，未实测） |
+| `toutiao-ops collection add <合集> <作品ID...>` | 作品加入合集，逐个 DOM 核验（未实测） |
 | `toutiao-ops publish weitoutiao --content "..."` | 发布微头条（支持 --images / --topic / --first-publish / --declaration 等） |
 | `toutiao-ops content list` | 查看作品列表（支持 --type / --status） |
 | `toutiao-ops comment list` | 查看评论列表（支持 --with-replies 获取子评论） |
@@ -88,3 +92,11 @@ toutiao-ops auth list
 
 - `--account <name>`：指定账号（默认 default），加在 `toutiao-ops` 后、子命令前
 - `--headless`：无头模式运行（默认有头模式）
+
+## 多话题与合集（CLI v0.3.3，2026-12-13）
+
+- 视频多话题：`--topic A --topic B`、`--topic "A,B"`、`--topics "A,B,C"` 可混用，去重后逐个填写（精确 `#话题` 联想点击，Enter 回退，Escape 关下拉）。结果回执 `topics_requested / topics_applied / topics_skipped`：applied 只认 DOM 证据（下拉关闭后页面仍显示 `#话题`），达到页面提示的平台上限即停，其余如实进 skipped 并带原因。
+- 合集：`publish video --collection <name>` 只选已有合集，选不到抛错（不静默跳过）；`--create-collection-if-missing` 在选择弹窗内尝试新建。回执 `collection:{name,bound}`，bound 只在页面核验选中后为 true。`collection list|create|add` 为独立管理命令。
+- ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集——发布时 bound=true 也不保证入集，必须以 `collection list` 核数为准，不得假报已入集。
+- ⚠️ 存草稿平台不返回 `draft_id`，回执中为 `null`，不要编造。
+- ✅ 多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。⚠️ collection create/add 与弹窗内新建合集仍未实测（选择器防御式编写，找不到入口抛明确错误）。

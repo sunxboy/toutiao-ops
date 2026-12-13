@@ -54,8 +54,18 @@ export async function launchBrowser(opts = {}) {
 
   const headless = Boolean(opts.headless);
 
+  // LOCAL PATCH (2026-12-06): this VM egresses only via hatch-egress-proxy.
+  // Direct Chromium proxy auth fails (ERR_TUNNEL_CONNECTION_FAILED); a local
+  // CONNECT bridge at 127.0.0.1:18080 (workspace/dub-toutiao-chain-20261206/
+  // proxybridge.py) forwards with Basic auth and works. The egress proxy
+  // MITMs TLS with the hatch-egress CA, which Chromium does not trust, so
+  // ignoreHTTPSErrors is required on this VM.
+  const proxy = { server: 'http://127.0.0.1:18080' };
+
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless,
+    proxy,
+    ignoreHTTPSErrors: true,
     viewport: DEFAULT_VIEWPORT,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
@@ -70,7 +80,57 @@ export async function launchBrowser(opts = {}) {
     await context.grantPermissions([], { origin: 'https://mp.toutiao.com' });
   } catch {}
 
+  // LOCAL PATCH (2026-12-13): ByteDance CDN hosts (bytegoofy/bytescm/
+  // byte-gslb/ibytedapm) fail in Chromium through the egress bridge with
+  // net::ERR_FAILED (mp sub-apps never load: "网络错误，加载页面失败",
+  // no file input on the upload page), while curl through the same bridge
+  // returns 200. Fulfill GETs to those hosts via curl through the bridge.
+  // context.route (not page.route) is required; stale sub-app cache in the
+  // persistent profile must also be cleared or the bad page sticks.
+  try {
+    const { execFile } = await import('child_process');
+    const { promisify } = await import('util');
+    const execFileP = promisify(execFile);
+    await context.route(/bytegoofy\.com|bytescm\.com|byte-gslb\.com|ibytedapm\.com/, async (route) => {
+      const req = route.request();
+      if (req.method() !== 'GET') return route.continue().catch(() => {});
+      try {
+        const { stdout } = await execFileP('curl',
+          ['-s', '--max-time', '30', '-x', 'http://127.0.0.1:18080', '-D', '-', req.url()],
+          { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' });
+        // curl -D through a CONNECT proxy prints tunnel headers first.
+        let buf = stdout;
+        while (buf.slice(0, 5).toString() === 'HTTP/') {
+          const sep0 = buf.indexOf('\r\n\r\n');
+          if (sep0 < 0) break;
+          const rest = buf.slice(sep0 + 4);
+          if (rest.slice(0, 5).toString() === 'HTTP/') { buf = rest; continue; }
+          break;
+        }
+        const sep = buf.indexOf('\r\n\r\n');
+        const head = buf.slice(0, sep).toString();
+        const body = buf.slice(sep + 4);
+        const status = parseInt((head.match(/HTTP\/[\d.]+ (\d+)/) || [])[1] || '200', 10);
+        const ct = (head.match(/content-type:\s*([^\r\n]+)/i) || [])[1] || 'application/octet-stream';
+        await route.fulfill({ status, contentType: ct.trim(), body,
+          headers: { 'access-control-allow-origin': '*', 'access-control-allow-credentials': 'true' } });
+      } catch {
+        await route.abort().catch(() => {});
+      }
+    });
+  } catch {}
+
   const page = context.pages()[0] || await context.newPage();
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.clearBrowserCache').catch(() => {});
+    for (const origin of ['https://mp.toutiao.com', 'https://lf6-cdn2-tos.bytegoofy.com']) {
+      await cdp.send('Storage.clearDataForOrigin', {
+        origin,
+        storageTypes: 'appcache,cache_storage,service_workers,local_storage,indexeddb,websql',
+      }).catch(() => {});
+    }
+  } catch {}
   return { context, page };
 }
 

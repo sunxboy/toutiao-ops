@@ -98,7 +98,9 @@ toutiao-ops publish video \
   --file "/path/video.mp4" \
   --title "视频标题" \
   --cover "/path/cover.jpg" \
-  --topic "话题名" \
+  --topic "话题名" --topic "话题二" \
+  --topics "话题三,话题四" \
+  --collection "合集名" \
   --description "简介" \
   --gen-article \
   --declaration "自行拍摄" \
@@ -215,3 +217,17 @@ toutiao-ops inspiration --type hotspot           # 热点推荐
 ## License
 
 MIT
+
+### 合集管理（CLI v0.3.3，list 已登录态实测，create/add 未实测）
+
+```bash
+toutiao-ops collection list                          # 列出合集（平台接口，含真实集数）
+toutiao-ops collection create "合集名" --description "简介" --cover cover.jpg  # 1-20 字，同名幂等；封面推荐 1280x720
+toutiao-ops collection add "合集名" <作品ID> [<作品ID>...]   # 逐个核验
+# 发布时绑集：只选已有合集，选不到抛错；加 --create-collection-if-missing 尝试弹窗内新建
+toutiao-ops publish video --file v.mp4 --title "标题" --collection "合集名"
+```
+
+- 视频多话题：`--topic` 可重复/逗号分隔，`--topics "A,B,C"` 列表形式；回执含 `topics_requested/applied/skipped`，applied 只认 DOM 证据，达平台上限即停。
+- 回执 `collection:{name,bound}`：bound 只在核验选中后为 true。`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集，须以 `collection list` 核数为准。
+- 存草稿平台不返回 `draft_id`，回执为 `null`。

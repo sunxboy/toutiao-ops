@@ -9,6 +9,7 @@ import { listContent } from './src/content-manage.js';
 import { listComments, replyComment, likeComment } from './src/comment-manage.js';
 import { getWorksAnalytics, getFansAnalytics, getIncomeAnalytics, getContentDetail } from './src/analytics.js';
 import { listInspiration } from './src/inspiration.js';
+import { listCollections, createCollection, addToCollection } from './src/collection-manage.js';
 import { checkForUpdates } from './src/update-check.js';
 
 const program = new Command();
@@ -16,7 +17,7 @@ const program = new Command();
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('1.0.0')
+  .version('0.3.2')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──
@@ -86,11 +87,13 @@ publish
   .description('发布视频')
   .requiredOption('--file <path>', '视频文件路径')
   .requiredOption('--title <title>', '视频标题')
-  .option('--topic <topic>', '话题名称（不含 #）')
+  .option('--topic <topic>', '话题名称（不含 #），可重复传入，也可逗号分隔', collectOption, [])
+  .option('--topics <list>', '话题列表，逗号分隔（如 "AI编程,软件工程,智能体"）')
   .option('--cover <path>', '封面图片路径')
   .option('--description <desc>', '视频简介')
   .option('--gen-article', '勾选"生成图文"获取额外图文创作收益')
-  .option('--collection <name>', '添加至合集名称')
+  .option('--collection <name>', '添加至合集名称（只选已有合集）')
+  .option('--create-collection-if-missing', '合集不存在时在选择弹窗内尝试新建（未实测，失败抛错）')
   .option('--declaration <items>', '作品声明，逗号分隔: 取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗')
   .option('--visibility <mode>', '谁可以看: public / fans / private', 'public')
   .option('--draft', '存为草稿而非直接发布')
@@ -212,7 +215,44 @@ program
     await run(listInspiration, opts);
   });
 
+// ── collection ──
+// 注意：合集浏览器流程未经真实登录态实测（2026-12-13 新增），
+// 找不到入口会抛明确错误；取自站外视频 CanAddToAlbum=false 可能无法入集。
+const collection = program.command('collection');
+
+collection
+  .command('list')
+  .description('列出合集（平台接口，含真实集数；2026-12-13 实测）')
+  .option('--headless', '无头模式运行')
+  .action(async (opts) => {
+    await run(listCollections, opts);
+  });
+
+collection
+  .command('create')
+  .description('创建合集（同名已存在则幂等返回，未实测）')
+  .argument('<name>', '合集名称（1-20 字）')
+  .option('--description <desc>', '合集简介（≤100 字）')
+  .option('--cover <path>', '合集封面图片路径（jpg/png/webp，推荐 1280x720；上传选择器未实测）')
+  .option('--headless', '无头模式运行')
+  .action(async (name, opts) => {
+    await run(createCollection, { ...opts, name });
+  });
+
+collection
+  .command('add')
+  .description('把已发布作品加入合集（逐个核验，未实测）')
+  .argument('<collection>', '合集名称')
+  .argument('<item-ids...>', '作品 ID（可多个）')
+  .option('--headless', '无头模式运行')
+  .action(async (collectionName, itemIds, opts) => {
+    await run(addToCollection, { ...opts, collection: collectionName, itemIds });
+  });
+
 // ── runner ──
+function collectOption(value, previous) {
+  return [...previous, value];
+}
 async function run(fn, subOpts) {
   const updateCheck = checkForUpdates();
   try {

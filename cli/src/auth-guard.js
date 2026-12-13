@@ -9,7 +9,7 @@ const DASHBOARD_PATH = '/profile_v4';
  * 等待完整重定向链（含 JS 跳转）后再判断。
  */
 export async function ensureLoggedIn(page) {
-  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
   // 等待 HTTP 重定向
   try {

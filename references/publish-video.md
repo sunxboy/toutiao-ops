@@ -16,11 +16,13 @@ toutiao-ops publish video --title "视频标题" --file "/path/to/video.mp4"
 |------|------|--------|------|
 | `--file` | 是 | - | 视频文件本地路径（MP4、MOV 等） |
 | `--title` | 是 | - | 视频标题（1～30 字符） |
-| `--topic` | 否 | - | 话题名称（不含 `#`） |
+| `--topic` | 否 | - | 话题名称（不含 `#`），**可重复传入，也可逗号分隔**：`--topic A --topic B` 或 `--topic "A,B"` |
+| `--topics` | 否 | - | 话题列表，逗号分隔：`--topics "AI编程,软件工程,智能体"`，可与 `--topic` 混用（合并去重后逐个填写） |
 | `--cover` | 否 | - | 自定义封面图片路径；不提供则自动选择推荐封面 |
 | `--description` | 否 | - | 视频简介/描述 |
 | `--gen-article` | 否 | false | 勾选「生成图文」获取额外图文创作收益 |
-| `--collection` | 否 | - | 添加至合集名称 |
+| `--collection` | 否 | - | 添加至合集名称（只选**已有**合集；选不到抛错，不静默跳过。合集管理见 `references/collection-manage.md`） |
+| `--create-collection-if-missing` | 否 | false | 合集不存在时在选择弹窗内尝试新建（选择器未经真实登录态实测，失败抛错） |
 | `--declaration` | 否 | - | 作品声明，逗号分隔，可选项：`取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗` |
 | `--visibility` | 否 | `public` | 谁可以看：`public`（所有人）/ `fans`（粉丝）/ `private`（仅自己） |
 | `--draft` | 否 | false | 存为草稿而非直接发布 |
@@ -32,17 +34,21 @@ toutiao-ops publish video --title "视频标题" --file "/path/to/video.mp4"
 # 基础发布
 toutiao-ops publish video --title "我的视频" --file "/path/to/video.mp4"
 
-# 完整参数
+# 完整参数（含多话题与合集）
 toutiao-ops publish video \
   --title "户外探险记录" \
   --file "/path/to/video.mov" \
   --cover "/path/to/cover.jpg" \
-  --topic "户外运动" \
+  --topics "户外运动,探险,露营" \
   --description "记录一次精彩的户外探险..." \
   --gen-article \
   --collection "户外系列" \
   --declaration "自行拍摄" \
   --visibility public
+
+# 合集不存在时尝试新建
+toutiao-ops publish video --title "系列第一集" --file "/path/to/ep1.mp4" \
+  --collection "软件开发的未来" --create-collection-if-missing --draft
 
 # 存草稿
 toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
@@ -53,29 +59,41 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 1. 确认登录状态
 2. 导航到视频上传页，关闭弹窗遮挡
 3. 上传视频文件（通过隐藏 input 直接设置文件）
-4. 等待上传和转码完成（最长 10 分钟）
-5. 填写标题、话题、描述
+4. 等待上传和转码完成
+5. 填写标题；话题逐个填写（精确 `#话题` 联想点击，无联想时 ArrowDown+Enter 回退，Escape 关闭下拉；达到页面提示的平台话题上限即停）
 6. 处理封面：上传自定义封面或从推荐封面中选择（含多步确认对话框）
-7. 展开高级设置（如果折叠状态）
-8. 勾选生成图文（如指定）
-9. 设置合集、作品声明、可见性（如指定）
-10. 点击「发布」/「存草稿」按钮
+7. 填写简介、勾选生成图文（如指定）
+8. 展开高级设置（如果折叠状态）
+9. 设置合集（已有合集精确选择并核验选中；`--create-collection-if-missing` 时弹窗内尝试新建）、作品声明、可见性（如指定）
+10. 点击「发布」/「存草稿」按钮，并核验已离开上传页（防假成功）
 
-## 输出示例
+## 输出回执
 
 ```json
 {
   "success": true,
   "action": "published",
   "title": "视频标题",
-  "url": "https://mp.toutiao.com/..."
+  "url": "https://mp.toutiao.com/...",
+  "topics_requested": ["户外运动", "探险", "露营"],
+  "topics_applied": ["户外运动", "探险"],
+  "topics_skipped": [{ "topic": "露营", "reason": "not_confirmed_in_dom" }],
+  "collection": { "name": "户外系列", "bound": true },
+  "draft_id": null
 }
 ```
+
+- `topics_requested`：去重后实际尝试填写的话题；不合法的原始话题（过长/含特殊字符等）在填写前被拒绝并以 `topic_rejected` 记到 stderr，不进入 requested。
+- `topics_applied`：**只认 DOM 证据**——下拉关闭后页面仍显示 `#话题` 才算填上。
+- `topics_skipped`：未填上的话题及原因，如 `platform_cap_<n>`（达到平台上限）、`not_confirmed_in_dom`、`fill_failed: ...`。不得把 skipped 说成已添加。
+- `collection.bound`：只在页面核验合集已选中后为 `true`；未指定 `--collection` 时 `name` 为 `null`、`bound` 为 `false`。注意发布时 bound=true 也不保证真正入集（见下方平台限制），须以 `collection list` 核数为准。
+- `draft_id`：平台存草稿不返回草稿 ID（2026-12 实测），恒为 `null`，不要编造。`action` 为 `draft_saved` 只表示草稿已保存。
 
 ## 注意事项
 
 - 支持格式：MP4、MOV 等常见视频格式
 - 大文件上传时间较长，请确保网络稳定
-- 转码超时（10 分钟）会报错，可重试
 - 不提供封面时自动从「建议的封面」中选择第一个
 - 高级设置区域可能为折叠状态，程序会自动展开
+- ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集。发布回执 bound=true 后仍须 `collection list` 核数，不得假报已入集。详见 `references/collection-manage.md`。
+- ✅ 多话题已登录态实测（2026-12-13）：平台上限恰为 10 个（页面提示「还可以添加N个话题」，填满后 N=0）；10 个话题逐个填写全部有官方联想、DOM chip 核验通过。注意话题 input 填入首个后 placeholder 变空且缩至 2px，须用 `input.arco-input-tag-input` 选择器 + focus（已修复）。弹窗内新建合集仍未实测。

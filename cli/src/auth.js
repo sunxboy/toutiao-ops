@@ -13,7 +13,7 @@ const ACCOUNTS_BASE = join(homedir(), '.toutiao-ops', 'accounts');
  * 导航到头条号首页并等待所有重定向完成。
  */
 async function navigateAndSettle(page) {
-  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
   try {
     await page.waitForURL((url) => {
@@ -92,7 +92,7 @@ export async function doLogin(opts = {}) {
     if (!isOnLoginPage(url)) {
       await page.goto('https://mp.toutiao.com/auth/page/login', {
         waitUntil: 'load',
-        timeout: 30000,
+        timeout: 120000,
       });
     }
 
