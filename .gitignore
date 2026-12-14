@@ -12,3 +12,9 @@ cookies.txt
 *.tmp
 *.cache
 screenshots/
+
+# 登录态加密备份与密钥（CLI v0.3.4 auth backup），绝不提交
+.secrets/
+*.enc
+*.key
+toutiao-session*

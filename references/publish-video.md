@@ -25,7 +25,8 @@ toutiao-ops publish video --title "视频标题" --file "/path/to/video.mp4"
 | `--create-collection-if-missing` | 否 | false | 合集不存在时在选择弹窗内尝试新建（选择器未经真实登录态实测，失败抛错） |
 | `--declaration` | 否 | - | 作品声明，逗号分隔，可选项：`取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗` |
 | `--visibility` | 否 | `public` | 谁可以看：`public`（所有人）/ `fans`（粉丝）/ `private`（仅自己） |
-| `--draft` | 否 | false | 存为草稿而非直接发布 |
+| `--draft` | 否 | false | 存为草稿而非直接发布（v0.3.4：存后进草稿箱按标题+时长核验并截图） |
+| `--duration-s` | 否 | ffprobe 读 `--file` | 草稿核验用的视频时长（秒） |
 | `--headless` | 否 | false | 无头模式运行 |
 
 ## 示例
@@ -66,6 +67,7 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 8. 展开高级设置（如果折叠状态）
 9. 设置合集（已有合集精确选择并核验选中；`--create-collection-if-missing` 时弹窗内尝试新建）、作品声明、可见性（如指定）
 10. 点击「发布」/「存草稿」按钮，并核验已离开上传页（防假成功）
+11. 存草稿时（v0.3.4）：进入草稿箱 `https://mp.toutiao.com/profile_v4/manage/draft`，等列表加载完成（「共 N 条内容」N>0、条目已渲染、连续两次快照一致，而不是 0 条占位，最长 90 秒），按标题 + 时长（±2 秒）定位该条，整页截图
 
 ## 输出回执
 
@@ -87,7 +89,8 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 - `topics_applied`：**只认 DOM 证据**——下拉关闭后页面仍显示 `#话题` 才算填上。
 - `topics_skipped`：未填上的话题及原因，如 `platform_cap_<n>`（达到平台上限）、`not_confirmed_in_dom`、`fill_failed: ...`。不得把 skipped 说成已添加。
 - `collection.bound`：只在页面核验合集已选中后为 `true`；未指定 `--collection` 时 `name` 为 `null`、`bound` 为 `false`。注意发布时 bound=true 也不保证真正入集（见下方平台限制），须以 `collection list` 核数为准。
-- `draft_id`：平台存草稿不返回草稿 ID（2026-12 实测），恒为 `null`，不要编造。`action` 为 `draft_saved` 只表示草稿已保存。
+- `draft_id`：平台存草稿不返回草稿 ID（2026-12 实测）。v0.3.4 起草稿箱核验时若能从该条的链接参数（pgc_id/item_id/id…）或 data-*id 属性取到 ID 则返回，取不到如实 `null`，不要编造。`action` 为 `draft_saved` 只表示草稿已保存。
+- 存草稿额外回执（v0.3.4）：`draft_verified`（标题与时长都在草稿箱匹配才为 true）、`draft_screenshot`（草稿箱截图路径）、`draft_box_url`、`draft_verification`（`title_match`、`duration_match`、`expected_duration`、`matched`、`same_title_count`、`list_count`、`reason`：matched / title_not_found / duration_mismatch_or_unknown / list_not_loaded / verify_error）。核验失败不代表草稿没存上，只表示未能独立确认。可直接作为 en-video-dub-toutiao `pipeline_state.py transition --to DRAFTED --draft-verified-by` 的输入。
 
 ## 注意事项
 

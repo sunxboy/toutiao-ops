@@ -57,8 +57,24 @@ toutiao-ops [--account <name>] auth check
 输出示例（未登录）：
 
 ```json
-{ "logged_in": false, "account": "default", "message": "未登录，请执行 auth login 扫码登录" }
+{ "logged_in": false, "account": "default", "message": "未登录，且无法从加密备份恢复：需要新 cookie（auth login --cookies <Netscape Cookie 文件>）或扫码 auth login", "restored_from_backup": false, "backup_available": false }
 ```
+
+CLI ≥0.3.4：未登录且存在加密备份时，先恢复再检查。恢复成功且会话有效 → `logged_in: true, restored_from_backup: true`；恢复失败 → 带 `restore_error`；恢复后会话也过期 → `restored_from_backup: true` 但 `logged_in: false`，提示需要新 cookie。`--no-restore` 关闭自动恢复。
+
+### 登录态加密备份 / 恢复 / 遗忘（CLI v0.3.4）
+
+```bash
+toutiao-ops auth backup    # login 成功后自动执行；手动执行也可
+toutiao-ops auth restore
+toutiao-ops auth forget    # shred 删除备份与密钥
+```
+
+- 备份 `/workspace/work/hws/.secrets/toutiao-session.enc`（0600）：整个 `~/.toutiao-ops`（排除 Cache/Code Cache/GPUCache 等缓存、Singleton 锁、截图）tar.gz 后 `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt` 加密。
+- 密钥 `/workspace/work/hws/.secrets/toutiao.key`（0600），首次自动生成（48 字节随机数 base64），与备份分开存放；目录 0700，内置 `*` 的 `.gitignore`。
+- 恢复：解密解包到临时目录，校验后整体替换会话目录；失败时现有目录保持原样。
+- 回执只含路径、字节数、是否新建密钥，绝不打印会话或密钥内容。`.secrets` 不进 git、不进 Drive。
+- `auth logout` 只清本地缓存、不删备份；切换账号且不想被自动恢复旧号时先 `auth forget`。
 
 ### 扫码登录
 

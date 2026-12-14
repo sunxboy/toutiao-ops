@@ -183,6 +183,12 @@ npx toutiao-ops auth list
 
 MIT
 
+## CLI v0.3.4（2026-12-14）
+
+- 存草稿核验：`publish video --draft` 存后进草稿箱 `profile_v4/manage/draft`，等列表加载完成（非 0 条占位、连续两次快照一致），按标题+时长（±2s，默认 ffprobe 读 `--file`，可 `--duration-s`）定位该条并整页截图；回执 `draft_verified`、`draft_screenshot`、`draft_verification`，能从条目链接/属性取到 ID 才返回 `draft_id`，否则如实 `null`。核验失败不影响草稿已保存，只如实报 false。
+- 登录态持久化：`auth login` 成功后自动 AES-256 加密备份会话到 `/workspace/work/hws/.secrets/toutiao-session.enc`（0600，密钥 `toutiao.key` 0600 首次自动生成）；`auth check` 未登录先从备份恢复再检查（`--no-restore` 关闭）；新增 `auth backup|restore|forget`（forget 用 shred）。`.secrets` 不进 git/Drive/日志。
+- 详见 `CHANGELOG.md`。
+
 ## CLI v0.3.3（2026-12-13）
 
 - 视频发布多话题：`--topic` 可重复/逗号分隔、`--topics` 逗号列表；回执 `topics_requested/applied/skipped` 如实报告（applied 只认 DOM 证据）。

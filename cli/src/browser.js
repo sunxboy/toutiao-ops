@@ -6,7 +6,8 @@ import { mkdirSync } from 'fs';
 
 chromium.use(StealthPlugin());
 
-const BASE_DIR = join(homedir(), '.toutiao-ops');
+// TOUTIAO_OPS_DIR 可覆盖会话目录（测试/恢复用），默认 ~/.toutiao-ops
+const BASE_DIR = process.env.TOUTIAO_OPS_DIR || join(homedir(), '.toutiao-ops');
 const DEFAULT_ACCOUNT = 'default';
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 900 };

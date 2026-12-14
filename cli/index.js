@@ -11,13 +11,14 @@ import { getWorksAnalytics, getFansAnalytics, getIncomeAnalytics, getContentDeta
 import { listInspiration } from './src/inspiration.js';
 import { listCollections, createCollection, addToCollection } from './src/collection-manage.js';
 import { checkForUpdates } from './src/update-check.js';
+import { backupSession, restoreSession, forgetBackup, checkWithRestore, sessionPaths } from './src/session-store.js';
 
 const program = new Command();
 
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('0.3.2')
+  .version('0.3.4')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──
@@ -25,10 +26,11 @@ const auth = program.command('auth');
 
 auth
   .command('check')
-  .description('检测头条号登录状态')
+  .description('检测头条号登录状态（未登录时先尝试从加密备份恢复，--no-restore 关闭）')
   .option('--headless', '无头模式运行')
+  .option('--no-restore', '未登录时不从加密备份恢复')
   .action(async (opts) => {
-    await run(checkLogin, opts);
+    await run((o) => checkWithRestore(o, { check: checkLogin }), opts);
   });
 
 auth
@@ -39,11 +41,44 @@ auth
   .option('--headed', 'Cookie 登录时显示浏览器窗口（默认无头；扫码登录始终有头）')
   .action(async (opts) => {
     const cookieFile = opts.cookies || opts.cookieFile;
+    const withBackup = (fn) => async (o) => {
+      const r = await fn(o);
+      // 登录成功（浏览器已关闭）后自动加密备份会话；备份失败不影响登录结果
+      if (r && r.logged_in) {
+        try { r.session_backup = backupSession(); } catch (err) { r.session_backup = { ok: false, error: err.message }; }
+      }
+      return r;
+    };
     if (cookieFile) {
-      await run(loginWithCookies, { ...opts, cookieFile });
+      await run(withBackup(loginWithCookies), { ...opts, cookieFile });
     } else {
-      await run(doLogin, opts);
+      await run(withBackup(doLogin), opts);
     }
+  });
+
+auth
+  .command('backup')
+  .description('把当前会话目录 AES-256 加密备份到 .secrets（auth login 成功后会自动执行）')
+  .action(async () => {
+    await run(async () => backupSession(), {});
+  });
+
+auth
+  .command('restore')
+  .description('从加密备份恢复会话目录（auth check 未登录时会自动尝试）')
+  .action(async () => {
+    await run(async () => {
+      const r = restoreSession();
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    }, {});
+  });
+
+auth
+  .command('forget')
+  .description('删除登录态加密备份与密钥（shred）')
+  .action(async () => {
+    await run(async () => ({ ...forgetBackup(), paths: (({ backup, key }) => ({ backup, key }))(sessionPaths()) }), {});
   });
 
 auth
@@ -96,7 +131,8 @@ publish
   .option('--create-collection-if-missing', '合集不存在时在选择弹窗内尝试新建（未实测，失败抛错）')
   .option('--declaration <items>', '作品声明，逗号分隔: 取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗')
   .option('--visibility <mode>', '谁可以看: public / fans / private', 'public')
-  .option('--draft', '存为草稿而非直接发布')
+  .option('--draft', '存为草稿而非直接发布（存后进草稿箱按标题+时长核验，返回 draft_verified/草稿箱截图）')
+  .option('--duration-s <seconds>', '草稿核验用的视频时长秒（默认 ffprobe 读 --file）')
   .option('--headless', '无头模式运行')
   .action(async (opts) => {
     await run(publishVideo, opts);

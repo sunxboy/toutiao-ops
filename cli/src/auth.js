@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, existsSync, readdirSync, readFileSync, writeFileSync
 const MP_HOME = 'https://mp.toutiao.com/';
 const LOGIN_PATH = '/auth/page/login';
 const DASHBOARD_PATH = '/profile_v4';
-const ACCOUNTS_BASE = join(homedir(), '.toutiao-ops', 'accounts');
+const ACCOUNTS_BASE = join(process.env.TOUTIAO_OPS_DIR || join(homedir(), '.toutiao-ops'), 'accounts');
 
 /**
  * 导航到头条号首页并等待所有重定向完成。

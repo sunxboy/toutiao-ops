@@ -76,7 +76,10 @@ npx toutiao-ops auth list
 toutiao-ops auth check                  # 检测登录状态
 toutiao-ops auth login                  # 扫码登录
 toutiao-ops auth login --cookies cookies.txt  # 导入 Netscape 格式 Cookie 文件登录（无需扫码）
-toutiao-ops auth logout                 # 退出登录（清除缓存）
+toutiao-ops auth logout                 # 退出登录（清除缓存，不删加密备份）
+toutiao-ops auth backup                 # 会话 AES-256 加密备份到 .secrets（login 成功后自动执行）
+toutiao-ops auth restore                # 从加密备份恢复（auth check 未登录时自动尝试，--no-restore 关闭）
+toutiao-ops auth forget                 # shred 删除加密备份与密钥
 toutiao-ops auth list                   # 列出所有账号
 ```
 
@@ -230,4 +233,14 @@ toutiao-ops publish video --file v.mp4 --title "标题" --collection "合集名"
 
 - 视频多话题：`--topic` 可重复/逗号分隔，`--topics "A,B,C"` 列表形式；回执含 `topics_requested/applied/skipped`，applied 只认 DOM 证据，达平台上限即停。
 - 回执 `collection:{name,bound}`：bound 只在核验选中后为 true。`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集，须以 `collection list` 核数为准。
-- 存草稿平台不返回 `draft_id`，回执为 `null`。
+- 存草稿平台不返回 `draft_id`。v0.3.4 起 `--draft` 存后进草稿箱按标题+时长核验，回执 `draft_verified`、`draft_screenshot`；列表能取到条目 ID 才返回 `draft_id`，否则 `null`。
+
+### 登录态持久化（CLI v0.3.4）
+
+```
+/workspace/work/hws/.secrets/        # 0700，可用 TOUTIAO_OPS_SECRETS_DIR 覆盖
+├── toutiao-session.enc              # 0600，openssl aes-256-cbc -pbkdf2 -iter 200000 加密的 ~/.toutiao-ops（不含浏览器缓存）
+└── toutiao.key                      # 0600，首次备份自动生成，与备份分开存放
+```
+
+`.secrets` 不进 git、不进 Drive，日志只打印路径与字节数。

@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.3
+version: 1.3.4
 icon: 📰
 metadata:
   clawdbot:
@@ -40,8 +40,8 @@ toutiao-ops auth list
 
 ## 执行规则
 
-- 任何操作前先执行 `toutiao-ops auth check` 确认登录状态
-- 如果未登录，先执行 `toutiao-ops auth login`，将输出的二维码截图展示给用户扫码
+- 任何操作前先执行 `toutiao-ops auth check` 确认登录状态（CLI ≥0.3.4：未登录时先自动从加密备份恢复再检查，回执 `restored_from_backup`）
+- 恢复失败仍未登录（回执提示需要新 cookie）时，再执行 `toutiao-ops auth login`（扫码，或 `--cookies <文件>`），将输出的二维码截图展示给用户扫码
 - 发布类操作使用浏览器自动化（模拟真人），数据类操作使用浏览器内 API
 - **文章标题必须控制在 2~30 个字以内**，超出会被自动截断。生成标题时务必精炼，确保不超过 30 字
 - **发布文章时，正文内容应使用 Markdown 格式编写**（默认 `--format markdown`），CLI 会自动将 Markdown 渲染为富文本并粘贴到编辑器，实现标题、加粗、列表、表格、引用等专业排版
@@ -70,7 +70,10 @@ toutiao-ops auth list
 | `toutiao-ops auth check` | 检测登录状态 |
 | `toutiao-ops auth login` | 扫码登录（输出二维码截图路径，需展示给用户） |
 | `toutiao-ops auth login --cookies <文件>` | 导入 Netscape 格式 Cookie 文件登录（无需扫码，适合无显示器环境） |
-| `toutiao-ops auth logout` | 清除指定账号的登录缓存 |
+| `toutiao-ops auth logout` | 清除指定账号的登录缓存（不删加密备份；要连备份一起删用 `auth forget`） |
+| `toutiao-ops auth backup` | 把 `~/.toutiao-ops` 用 openssl AES-256 加密备份到 `/workspace/work/hws/.secrets/toutiao-session.enc`（0600；密钥单独存 `toutiao.key` 0600，首次自动生成）；`auth login` 成功后自动执行 |
+| `toutiao-ops auth restore` | 从加密备份恢复会话目录（`auth check` 未登录时自动尝试，`--no-restore` 关闭） |
+| `toutiao-ops auth forget` | shred 删除加密备份与密钥 |
 | `toutiao-ops auth list` | 列出所有已保存的账号 |
 | `toutiao-ops publish article --title "..." --content "..."` | 发布文章（默认 Markdown 富文本排版，支持 --format / --content-file / --cover-mode 等） |
 | `toutiao-ops publish video --title "..." --file "path"` | 发布视频（--topic 可重复/逗号分隔、--topics 列表、--collection / --create-collection-if-missing、--cover / --gen-article / --visibility 等） |
@@ -98,5 +101,11 @@ toutiao-ops auth list
 - 视频多话题：`--topic A --topic B`、`--topic "A,B"`、`--topics "A,B,C"` 可混用，去重后逐个填写（精确 `#话题` 联想点击，Enter 回退，Escape 关下拉）。结果回执 `topics_requested / topics_applied / topics_skipped`：applied 只认 DOM 证据（下拉关闭后页面仍显示 `#话题`），达到页面提示的平台上限即停，其余如实进 skipped 并带原因。
 - 合集：`publish video --collection <name>` 只选已有合集，选不到抛错（不静默跳过）；`--create-collection-if-missing` 在选择弹窗内尝试新建。回执 `collection:{name,bound}`，bound 只在页面核验选中后为 true。`collection list|create|add` 为独立管理命令。
 - ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集——发布时 bound=true 也不保证入集，必须以 `collection list` 核数为准，不得假报已入集。
-- ⚠️ 存草稿平台不返回 `draft_id`，回执中为 `null`，不要编造。
+- ⚠️ 存草稿平台不返回 `draft_id`。CLI ≥0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图：回执 `draft_verified: true/false`、`draft_screenshot`、`draft_verification`（title_match/duration_match/list_count/reason）；列表里能取到条目 ID 才给 `draft_id`，取不到如实 `null`，不要编造。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
+
+## 登录态持久化（CLI v0.3.4，2026-12-14）
+
+- 沙箱重置会清空 `~/.toutiao-ops`。`auth login` 成功后自动把会话目录（排除浏览器缓存/锁文件/截图）tar.gz 后 `openssl enc -aes-256-cbc -pbkdf2 -iter 200000` 加密到 `/workspace/work/hws/.secrets/toutiao-session.enc`（0600），密钥单独存 `/workspace/work/hws/.secrets/toutiao.key`（0600，首次自动生成），目录 0700 并自带 `*` 的 `.gitignore`。`TOUTIAO_OPS_SECRETS_DIR` / `TOUTIAO_OPS_DIR` 可覆盖路径。
+- `auth check` 未登录 → 有备份则先恢复再检查；恢复失败或备份里的会话也过期，才提示需要新 cookie。
+- `.secrets` 不进 git（仓库 `.gitignore` 排除 `.secrets/`、`*.enc`、`*.key`）、不上传 Drive、日志只打印路径与字节数，绝不打印会话或密钥内容。`auth forget` 用 shred 删除。
 - ✅ 多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。⚠️ collection create/add 与弹窗内新建合集仍未实测（选择器防御式编写，找不到入口抛明确错误）。
