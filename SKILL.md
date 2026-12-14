@@ -96,7 +96,7 @@ toutiao-ops auth list
 - `--account <name>`：指定账号（默认 default），加在 `toutiao-ops` 后、子命令前
 - `--headless`：无头模式运行（默认有头模式）
 
-## 多话题与合集（CLI v0.3.3，2026-12-13）
+## 多话题与合集（CLI v0.3.4，2026-12-13 实测 / 0.3.4 草稿箱核验）
 
 - 视频多话题：`--topic A --topic B`、`--topic "A,B"`、`--topics "A,B,C"` 可混用，去重后逐个填写（精确 `#话题` 联想点击，Enter 回退，Escape 关下拉）。结果回执 `topics_requested / topics_applied / topics_skipped`：applied 只认 DOM 证据（下拉关闭后页面仍显示 `#话题`），达到页面提示的平台上限即停，其余如实进 skipped 并带原因。
 - 合集：`publish video --collection <name>` 只选已有合集，选不到抛错（不静默跳过）；`--create-collection-if-missing` 在选择弹窗内尝试新建。回执 `collection:{name,bound}`，bound 只在页面核验选中后为 true。`collection list|create|add` 为独立管理命令。
@@ -109,3 +109,4 @@ toutiao-ops auth list
 - `auth check` 未登录 → 有备份则先恢复再检查；恢复失败或备份里的会话也过期，才提示需要新 cookie。
 - `.secrets` 不进 git（仓库 `.gitignore` 排除 `.secrets/`、`*.enc`、`*.key`）、不上传 Drive、日志只打印路径与字节数，绝不打印会话或密钥内容。`auth forget` 用 shred 删除。
 - ✅ 多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。⚠️ collection create/add 与弹窗内新建合集仍未实测（选择器防御式编写，找不到入口抛明确错误）。
+- 🔐 加密备份同步边界：跨机/跨沙箱同步时只同步 `.enc` 加密备份文件本身，密钥 `toutiao.key` 必须走单独安全通道传递，绝不与 `.enc` 同包/同仓/同云盘目录（同处即等于明文会话）。
