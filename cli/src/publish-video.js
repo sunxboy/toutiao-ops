@@ -22,6 +22,9 @@ export async function publishVideo(opts) {
     // 第一步：上传视频文件（input 隐藏，直接 setInputFiles）
     // ═══════════════════════════════════
     const fileInput = page.locator('input[type="file"]').first();
+    // Upload sub-app can take >30s to mount through the egress bridge;
+    // wait for the input to attach instead of relying on setInputFiles' 30s default.
+    await fileInput.waitFor({ state: 'attached', timeout: 120000 });
     await fileInput.setInputFiles(opts.file);
     await sleep(2000, 3000);
 
