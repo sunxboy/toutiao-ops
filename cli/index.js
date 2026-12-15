@@ -18,7 +18,7 @@ const program = new Command();
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('0.3.4')
+  .version('0.3.5')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──

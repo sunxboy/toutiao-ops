@@ -1,12 +1,19 @@
 /**
- * 存草稿后的草稿箱核验（CLI v0.3.4）。
+ * 存草稿后的草稿箱核验（CLI v0.3.4；v0.3.5 契约规范化）。
  *
- * 平台「存草稿」只回到草稿箱列表、不返回 draft_id（2026-12 四次实测）。
- * 存草稿后进入草稿箱 https://mp.toutiao.com/profile_v4/manage/draft，
+ * 平台「存草稿」只回到草稿箱列表、不返回 draft_id（2026-12 五条任务
+ * 复现，draft-id-not-returned）。存草稿后进入草稿箱
+ * https://mp.toutiao.com/profile_v4/manage/draft，
  * 等列表真正加载（「共 N 条内容」N>0 且条目已渲染、连续两次快照一致，
- * 而不是 0 条占位），按标题 + 时长定位刚存的那条，整页截图留证：
- *   - draft_verified: true/false（标题与时长都匹配才为 true）
- *   - draft_id：列表条目链接/属性里能取到 ID 才返回，取不到如实 null
+ * 而不是 0 条占位），按标题 + 时长定位刚存的那条，整页截图留证。
+ *
+ * 契约（v0.3.5，下游 publish_result 可原样抄录）：
+ *   - draft_id：恒为 null（显式字段）。平台不返回，永不编造，
+ *     也永不拿列表条目 ID 冒充；条目 ID 改名 draft_item_id 作证据。
+ *   - draft_verified: true/false（标题与时长都匹配才为 true；
+ *     核验失败/异常为 false，不冒充已核验，更不冒充已发布）
+ *   - draft_verification：证据对象，字段恒齐全（见
+ *     normalizeDraftVerification），缺失如实 null/false。
  *   - screenshot：草稿箱截图路径
  */
 import { execFileSync } from 'node:child_process';
@@ -44,7 +51,11 @@ export function normalizeTitle(t) {
 const ID_PARAM_RE = /[?&#](?:pgc_id|item_id|group_id|draft_id|article_id|id)=(\d{6,})/;
 const ID_PATH_RE = /\/(\d{15,})(?:[/?#]|$)/;
 
-/** 条目 ID：链接参数/路径或 data-* 属性里的长数字；取不到返回 null。 */
+/**
+ * 条目 ID：链接参数/路径或 data-* 属性里的长数字；取不到返回 null。
+ * 注意：这是草稿箱列表条目的 pgc/item ID，不是平台 draft_id；
+ * 回执里以 draft_item_id 呈现（v0.3.5 起），draft_id 恒 null。
+ */
 export function extractDraftId(item = {}) {
   for (const href of item.hrefs || []) {
     const m = ID_PARAM_RE.exec(href) || ID_PATH_RE.exec(href);
@@ -177,16 +188,17 @@ export async function verifyDraftInList(page, o = {}) {
   }
   const listCount = parseDraftCount(snap && snap.text);
   if (!loaded) {
-    return {
-      draft_verified: false, draft_id: null, screenshot, title_match: false, duration_match: null,
+    return normalizeDraftVerification({
+      draft_verified: false, screenshot, title_match: false, duration_match: null,
+      expected_duration: o.durationS == null ? null : formatDuration(o.durationS),
       list_count: listCount, reason: 'list_not_loaded',
-    };
+    });
   }
   const m = matchDraftItem(snap.items, { title: o.title, durationS: o.durationS });
   const verified = m.title_match && (m.duration_match === true || (o.durationS == null && m.same_title_count === 1));
-  return {
+  return normalizeDraftVerification({
     draft_verified: Boolean(verified),
-    draft_id: m.item ? extractDraftId(m.item) : null,
+    draft_item_id: m.item ? extractDraftId(m.item) : null,
     screenshot,
     title_match: m.title_match,
     duration_match: m.duration_match,
@@ -195,6 +207,57 @@ export async function verifyDraftInList(page, o = {}) {
     same_title_count: m.same_title_count,
     list_count: listCount,
     reason: verified ? 'matched' : (m.title_match ? 'duration_mismatch_or_unknown' : 'title_not_found'),
+  });
+}
+
+/**
+ * 规范化草稿核验证据对象（v0.3.5 契约）：字段恒齐全、类型恒定。
+ * draft_id 恒 null；带入的旧式 draft_id（条目 ID）迁移到 draft_item_id。
+ * 任意分支（匹配/不匹配/列表未加载/核验异常/空输入）都过此函数，
+ * 下游 publish_result 可原样抄录，不必再做缺字段防御。
+ */
+export function normalizeDraftVerification(v = {}) {
+  const o = v && typeof v === 'object' ? v : {};
+  return {
+    draft_verified: o.draft_verified === true,
+    draft_id: null,
+    draft_item_id: o.draft_item_id ?? o.draft_id ?? null,
+    screenshot: o.screenshot ?? null,
+    title_match: o.title_match === true,
+    duration_match: o.duration_match ?? null,
+    expected_duration: o.expected_duration ?? null,
+    matched: o.matched ?? null,
+    same_title_count: o.same_title_count ?? 0,
+    list_count: o.list_count ?? null,
+    reason: o.reason ?? 'not_verified',
+  };
+}
+
+/**
+ * 规范化发布回执中的草稿字段（v0.3.5 契约）：字段恒存在。
+ * 传核验对象（或异常兜底对象）→ 草稿路径，draft_verified 恒 boolean；
+ * 传 null/undefined → 非草稿路径，draft_verified=null（不适用），
+ * draft_verification=null。draft_id 恒 null，永不编造。
+ */
+export function buildDraftReceipt(verification) {
+  if (verification == null) {
+    return {
+      draft_id: null,
+      draft_item_id: null,
+      draft_verified: null,
+      draft_screenshot: null,
+      draft_box_url: DRAFT_BOX_URL,
+      draft_verification: null,
+    };
+  }
+  const v = normalizeDraftVerification(verification);
+  return {
+    draft_id: null,
+    draft_item_id: v.draft_item_id,
+    draft_verified: v.draft_verified,
+    draft_screenshot: v.screenshot,
+    draft_box_url: DRAFT_BOX_URL,
+    draft_verification: v,
   };
 }
 

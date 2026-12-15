@@ -2,7 +2,7 @@ import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays } fr
 import { ensureLoggedIn } from './auth-guard.js';
 import { collectTopics, topicCapFromText, topicRemainingFromText, TOPIC_INPUT_SELECTOR, summarizeTopicResults } from './topics.js';
 import { validateCollectionName } from './collection-manage.js';
-import { verifyDraftInList, probeVideoDurationS, DRAFT_BOX_URL } from './draft-verify.js';
+import { verifyDraftInList, probeVideoDurationS, buildDraftReceipt } from './draft-verify.js';
 
 const UPLOAD_URL = 'https://mp.toutiao.com/profile_v4/xigua/upload-video';
 
@@ -267,7 +267,9 @@ export async function publishVideo(opts) {
 
     // v0.3.4：存草稿后进草稿箱按标题+时长核验（平台不回 draft_id）。
     // 核验失败不影响「已存草稿」本身，只如实报 draft_verified:false。
-    let draft = {};
+    // v0.3.5 契约：回执草稿字段恒齐全，draft_id 恒 null，
+    // 条目 ID 以 draft_item_id 呈现；非草稿路径 draft_verified=null。
+    let draft = buildDraftReceipt(null);
     if (opts.draft) {
       const durationS = opts.durationS != null ? Number(opts.durationS) : probeVideoDurationS(opts.file);
       let v;
@@ -280,17 +282,10 @@ export async function publishVideo(opts) {
           pollMs: 2000,
         });
       } catch (err) {
-        v = { draft_verified: false, draft_id: null, screenshot: null, reason: `verify_error: ${err.message}` };
+        v = { draft_verified: false, screenshot: null, reason: `verify_error: ${err.message}` };
       }
       console.error(JSON.stringify({ step: 'draft_verify', verified: v.draft_verified, reason: v.reason, screenshot: v.screenshot }));
-      draft = {
-        draft_verified: v.draft_verified,
-        draft_screenshot: v.screenshot,
-        draft_box_url: DRAFT_BOX_URL,
-        draft_verification: v,
-        // 列表里取到条目 ID 才返回，取不到如实 null，不编造
-        draft_id: v.draft_id ?? null,
-      };
+      draft = buildDraftReceipt(v);
     }
 
     return {
@@ -300,7 +295,6 @@ export async function publishVideo(opts) {
       url: page.url(),
       ...topicSummary,
       collection: { name: opts.collection || null, bound: collectionBound },
-      draft_id: null,
       ...draft,
     };
   } finally {

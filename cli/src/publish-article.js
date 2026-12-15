@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { marked } from 'marked';
 import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays } from './browser.js';
 import { ensureLoggedIn } from './auth-guard.js';
+import { buildDraftReceipt } from './draft-verify.js';
 
 const PUBLISH_URL = 'https://mp.toutiao.com/profile_v4/graphic/publish';
 const TITLE_MAX_LEN = 30;
@@ -104,6 +105,8 @@ export async function publishArticle(opts) {
         action: 'draft_saved',
         title,
         url: page.url(),
+        // v0.3.5 契约：draft_id 恒 null；图文草稿未做草稿箱核验，如实 false
+        ...buildDraftReceipt({ draft_verified: false, reason: 'draft_box_not_verified' }),
       };
     }
 
@@ -133,6 +136,7 @@ export async function publishArticle(opts) {
       action: 'published',
       title,
       url: page.url(),
+      ...buildDraftReceipt(null),
     };
   } finally {
     await closeBrowser(context);

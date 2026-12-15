@@ -1,5 +1,29 @@
 # Changelog
 
+## CLI 0.3.5 / SKILL 1.3.5 — 2026-12-15
+
+依据 2026-12-15 iQyg-KypKAA 两集草稿 Stage 8 复盘，draft-id-not-returned
+同签名 5 条任务复现，经用户批准晋升（npm test 55 → 62 全绿，先写失败
+契约测试 `test/draft-receipt-contract.test.js` 再实现）：
+
+1. **`draft_id` 恒 null 显式契约**：平台存草稿不返回 draft_id，此前列表里
+   取到的 pgc/item ID 被放进 `draft_id`，与真实 draft_id 混淆。现
+   `draft_id` 恒为 `null`，条目 ID 改名 `draft_item_id` 作为核验证据。
+2. **证据字段规范化**：新函数 `normalizeDraftVerification`，所有分支
+   （匹配/不匹配/列表未加载/核验异常/空输入）产出字段恒齐全的
+   `draft_verification`（draft_verified/draft_id/draft_item_id/screenshot/
+   title_match/duration_match/expected_duration/matched/same_title_count/
+   list_count/reason），缺失如实 null/false；旧式带入的 draft_id 自动
+   迁移到 draft_item_id。
+3. **回执字段完整性**：新函数 `buildDraftReceipt`，视频/图文/微头条回执
+   恒含 `draft_id/draft_item_id/draft_verified/draft_screenshot/
+   draft_box_url/draft_verification`，下游 publish_result 可原样抄录。
+   草稿路径 draft_verified 恒 boolean（失败/异常 false，不冒充已核验、
+   不冒充已发布），非草稿路径 null（不适用）；图文/微头条草稿未做
+   草稿箱核验，如实 false + reason `draft_box_not_verified`。
+
+旧参数与旧回执字段全部保留，只新增 `draft_item_id`；直发路径行为不变。
+
 ## CLI 0.3.4 / SKILL 1.3.4 — 2026-12-14
 
 依据 2026-12-14 三条配音任务（bDLdZIAjH5Y / RGCMoDIJC8M / ii_rLjQfjp0）Stage 8

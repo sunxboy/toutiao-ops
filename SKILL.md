@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.4
+version: 1.3.5
 icon: 📰
 metadata:
   clawdbot:
@@ -96,12 +96,12 @@ toutiao-ops auth list
 - `--account <name>`：指定账号（默认 default），加在 `toutiao-ops` 后、子命令前
 - `--headless`：无头模式运行（默认有头模式）
 
-## 多话题与合集（CLI v0.3.4，2026-12-13 实测 / 0.3.4 草稿箱核验）
+## 多话题与合集（CLI v0.3.5，2026-12-13 实测 / 0.3.4 草稿箱核验 / 0.3.5 草稿回执契约）
 
 - 视频多话题：`--topic A --topic B`、`--topic "A,B"`、`--topics "A,B,C"` 可混用，去重后逐个填写（精确 `#话题` 联想点击，Enter 回退，Escape 关下拉）。结果回执 `topics_requested / topics_applied / topics_skipped`：applied 只认 DOM 证据（下拉关闭后页面仍显示 `#话题`），达到页面提示的平台上限即停，其余如实进 skipped 并带原因。
 - 合集：`publish video --collection <name>` 只选已有合集，选不到抛错（不静默跳过）；`--create-collection-if-missing` 在选择弹窗内尝试新建。回执 `collection:{name,bound}`，bound 只在页面核验选中后为 true。`collection list|create|add` 为独立管理命令。
 - ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集——发布时 bound=true 也不保证入集，必须以 `collection list` 核数为准，不得假报已入集。
-- ⚠️ 存草稿平台不返回 `draft_id`。CLI ≥0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图：回执 `draft_verified: true/false`、`draft_screenshot`、`draft_verification`（title_match/duration_match/list_count/reason）；列表里能取到条目 ID 才给 `draft_id`，取不到如实 `null`，不要编造。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
+- ⚠️ 存草稿平台不返回 `draft_id`（5 条任务复现）。CLI ≥0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图。**v0.3.5 回执契约**：`draft_id` 恒为 `null`（显式字段，永不编造、永不拿条目 ID 冒充），列表里取到的条目 ID 以 `draft_item_id` 呈现；回执字段 `draft_id/draft_item_id/draft_verified/draft_screenshot/draft_box_url/draft_verification` 恒齐全，下游 `publish_result` 可原样抄录。草稿路径 `draft_verified` 恒 boolean（核验失败/异常为 false，不得据此进已核验状态，更不等于已发布），非草稿路径为 `null`（不适用）；`draft_verification` 证据字段恒齐全（title_match/duration_match/expected_duration/matched/same_title_count/list_count/reason，缺失如实 null/false）。图文/微头条草稿未做草稿箱核验，`draft_verified:false` + reason `draft_box_not_verified`。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
 
 ## 登录态持久化（CLI v0.3.4，2026-12-14）
 

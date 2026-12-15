@@ -183,6 +183,11 @@ npx toutiao-ops auth list
 
 MIT
 
+## CLI v0.3.5（2026-12-15）
+
+- 草稿回执契约规范化（draft-id-not-returned，5 条任务复现，用户批准晋升）：`draft_id` 恒为 `null`（平台不返回，永不编造、永不拿条目 ID 冒充），列表条目 ID 改名 `draft_item_id`；视频/图文/微头条回执字段 `draft_id/draft_item_id/draft_verified/draft_screenshot/draft_box_url/draft_verification` 恒齐全，`draft_verification` 证据字段恒齐全，下游 `publish_result` 可原样抄录。草稿路径 `draft_verified` 恒 boolean，非草稿路径 `null`；图文/微头条草稿未核验如实 `false`。旧字段全部保留，只新增 `draft_item_id`。npm test 55 → 62 全绿（先写失败契约测试）。
+- 详见 `CHANGELOG.md`。
+
 ## CLI v0.3.4（2026-12-14）
 
 - 存草稿核验：`publish video --draft` 存后进草稿箱 `profile_v4/manage/draft`，等列表加载完成（非 0 条占位、连续两次快照一致），按标题+时长（±2s，默认 ffprobe 读 `--file`，可 `--duration-s`）定位该条并整页截图；回执 `draft_verified`、`draft_screenshot`、`draft_verification`，能从条目链接/属性取到 ID 才返回 `draft_id`，否则如实 `null`。核验失败不影响草稿已保存，只如实报 false。

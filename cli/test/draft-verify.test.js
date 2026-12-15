@@ -67,13 +67,14 @@ describe('verifyDraftInList', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tto-draft-'));
   const opts = { title: TITLE, durationS: 1143, screenshotDir: dir, timeoutMs: 10000, pollMs: 1, sleepFn: async () => {} };
 
-  it('等过 0 条占位，列表稳定后定位并截图，返回 draft_id', async () => {
+  it('等过 0 条占位，列表稳定后定位并截图，draft_id 恒 null、条目 ID 在 draft_item_id', async () => {
     const empty = { text: '共 0 条内容', items: [] };
     const full = { text: '共 7 条内容', items: ITEMS };
     const page = fakePage([empty, empty, full, full]);
     const r = await verifyDraftInList(page, opts);
     assert.equal(r.draft_verified, true);
-    assert.equal(r.draft_id, '7581234567890123456');
+    assert.equal(r.draft_id, null);
+    assert.equal(r.draft_item_id, '7581234567890123456');
     assert.equal(r.title_match, true);
     assert.equal(r.duration_match, true);
     assert.equal(r.list_count, 7);

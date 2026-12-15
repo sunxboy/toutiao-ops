@@ -233,7 +233,7 @@ toutiao-ops publish video --file v.mp4 --title "标题" --collection "合集名"
 
 - 视频多话题：`--topic` 可重复/逗号分隔，`--topics "A,B,C"` 列表形式；回执含 `topics_requested/applied/skipped`，applied 只认 DOM 证据，达平台上限即停。
 - 回执 `collection:{name,bound}`：bound 只在核验选中后为 true。`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集，须以 `collection list` 核数为准。
-- 存草稿平台不返回 `draft_id`。v0.3.4 起 `--draft` 存后进草稿箱按标题+时长核验，回执 `draft_verified`、`draft_screenshot`；列表能取到条目 ID 才返回 `draft_id`，否则 `null`。
+- 存草稿平台不返回 `draft_id`。v0.3.4 起 `--draft` 存后进草稿箱按标题+时长核验；v0.3.5 契约：`draft_id` 恒 `null`（永不编造），条目 ID 以 `draft_item_id` 呈现，回执草稿字段恒齐全（`draft_verified` 草稿路径恒 boolean、非草稿 `null`），`draft_verification` 证据字段恒齐全。
 
 ### 登录态持久化（CLI v0.3.4）
 

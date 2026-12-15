@@ -1,5 +1,6 @@
 import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays } from './browser.js';
 import { ensureLoggedIn } from './auth-guard.js';
+import { buildDraftReceipt } from './draft-verify.js';
 
 const PUBLISH_URL = 'https://mp.toutiao.com/profile_v4/weitoutiao/publish';
 
@@ -94,6 +95,10 @@ export async function publishWeitoutiao(opts) {
       action: opts.draft ? 'draft_saved' : 'published',
       content: opts.content.substring(0, 50) + (opts.content.length > 50 ? '...' : ''),
       url: page.url(),
+      // v0.3.5 契约：draft_id 恒 null；微头条草稿未做草稿箱核验，如实 false
+      ...buildDraftReceipt(opts.draft
+        ? { draft_verified: false, reason: 'draft_box_not_verified' }
+        : null),
     };
   } finally {
     await closeBrowser(context);
