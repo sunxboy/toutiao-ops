@@ -37,3 +37,7 @@ toutiao-ops content list [--type all] [--status published] [--page 1] [--limit 2
 ```
 
 每个 item 包含：标题、发布时间、阅读量、评论数、审核状态等字段。
+
+## 老作品翻页查找（CLI v0.3.8）
+
+`comment post --article-id` 经 `searchOwnContent` 在自己作品列表中跨页查找（首页为 mp_provider 首屏约 10 条）：默认最多翻 5 页，`--max-pages <n>` 可调（上限 20），找到即停，空页/重复页/无下一页终止；回执 `own_search_pages` 报告实际翻页数，未找到时报错含终止原因并建议加大上限或改用 `--url`。mp_provider 接口分页参数无实测确据，翻页走页面自身分页控件触发请求再拦截（多选择器+「下一页」文本回退），翻页选择器未经 live 验证（2026-12-16 无登录态），首次使用老作品 ID 时留意回执页数与结果。

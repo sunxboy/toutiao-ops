@@ -185,6 +185,10 @@ npx toutiao-ops auth list
 
 MIT
 
+## CLI v0.3.8（2026-12-16）
+
+- Gemini 复查收口：comment post/delete 响应监听窗口收紧（只捕获提交/删除点击窗口内的 POST，加载/刷新阶段不混入核验）；`comment post --article-id` 支持作品列表翻页查找老作品（`--max-pages` 默认 5、上限 20，回执 `own_search_pages`；翻页控件选择器未 live 验证）。支持范围收紧为仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；图文/微头条作品暂不支持（非待实测，待用户决定再开），入口快速失败；commentId 提取仍未验证。npm test 108 → 121 全绿（先写失败测试）。
+
 ## CLI v0.3.7（2026-12-16）
 
 - 新增 `comment delete` 删除自己的一级评论：`--url` 必填，`--comment-id`/`--content` 片段二选一，作者核对+唯一命中才删，确认弹窗后刷新复查标记消失才 `deleted=true`，`--dry-run` 只定位。

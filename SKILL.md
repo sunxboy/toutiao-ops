@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.7
+version: 1.3.8
 icon: 📰
 metadata:
   clawdbot:
@@ -98,13 +98,13 @@ toutiao-ops auth list
 - `--account <name>`：指定账号（默认 default），加在 `toutiao-ops` 后、子命令前
 - `--headless`：无头模式运行（默认有头模式）
 
-## 一级自评 comment post / delete（CLI v0.3.6 新增、v0.3.7 真发+删除闭环实测）
+## 一级自评 comment post / delete（CLI v0.3.6 新增、v0.3.7 真发+删除闭环实测、v0.3.8 监听窗口+翻页）
 
-- `comment post --article-id <id> --content "..."`（推荐：经自己作品列表解析精确前台 URL 与状态，审核中/草稿/未通过/仅我可见快速失败）或 `--url https://www.toutiao.com/article/<id>/ --content "..."`，二选一互斥；`--type article|video|weitoutiao` 仅 article-id 列表未找到时兜底拼 URL；`--dry-run` 只定位评论框+验证登录态/归属不提交；`--headless` 可选。`--content` 必填非空、保守上限 500 字（平台上限无确据、未实测）。
+- `comment post --article-id <id> --content "..."`（推荐：经自己作品列表解析精确前台 URL 与状态，审核中/草稿/未通过/仅我可见快速失败）或 `--url https://www.toutiao.com/article/<id>/ --content "..."`，二选一互斥；`--type article|video|weitoutiao` 仅 article-id 列表未找到时兜底拼 URL；`--max-pages <n>` 作品列表翻页查找上限（老作品不在首页 10 条时，默认 5、上限 20，翻页控件选择器未 live 验证，回执 `own_search_pages` 报告实际翻页数）；`--dry-run` 只定位评论框+验证登录态/归属不提交；`--headless` 可选。`--content` 必填非空、保守上限 500 字（平台上限无确据、未实测）。
 - 只对**已发布公开**作品发评；与 `publish` 三命令不耦合（发布后有审核延迟，自动自评会撞审核/仅我可见，须等公开后单独执行）。
 - 回执诚实契约（沿用 v0.3.5 精神）：`action="comment_post"`，`commentId` 拿不到显式 `null` 永不编造，`comment_verified` 只在发评接口拦截确认或 DOM 回退确认（输入框清空+首条含刚发文本）时 true，未核验时 `success=false` 且提示勿重复提交；`--url` 路径归属无法核验时 `ownership_verified=false` 如实标注，作者 ID 与账号 userId 不一致直接拒绝。dry-run 回执 `dry_run=true/submitted=false`。
 - `comment delete --url "..." --content "<片段/唯一标记>"`（或 `--comment-id` 二选一，`--dry-run` 只定位）：只删作者为自己且唯一命中的一条，多条命中/作者不一致拒绝；走评论区「删除」+确认弹窗「确定删除此评论？确认」，`deleted` 只在删除后刷新复查标记消失时 true。
-- 联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环，视频页）：**视频页已验证**——点 `.video-action-button.comment` 打开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`，提交 `button.submit-btn`（未填 class 含 disable；insertText 后须补真实按键才解除，CLI 已处理），试填后清空、`submit_enabled_after_fill=true`；`--article-id` 对仅我可见作品（reviewInfo.status=3）快速失败实测通过。真发实测：评论实际发表成功但旧核验误报未核验（API 拦截未捕获、DOM 只看首条命中抽屉头部），v0.3.7 已修 DOM 扫描评论区全部条目+去空白比较、拦截改读响应文本解析 JSON 并在回执带 POST 路径诊断；删除端点实测 `/browser/2/comment/v1/delete_comment/`，删后刷新「暂无评论」核验通过。发评接口响应字段/commentId 提取仍未实测捕获（回执 commentId 如实 null），图文/微头条页仍未验证，首次先 `--dry-run`。风控/滑块时截图存账号 screenshots 目录，去掉 `--headless` 手动过验证。详见 `references/comment-manage.md`。
+- 联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环，视频页）：**视频页已验证**——点 `.video-action-button.comment` 打开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`，提交 `button.submit-btn`（未填 class 含 disable；insertText 后须补真实按键才解除，CLI 已处理），试填后清空、`submit_enabled_after_fill=true`；`--article-id` 对仅我可见作品（reviewInfo.status=3）快速失败实测通过。真发实测：评论实际发表成功但旧核验误报未核验（API 拦截未捕获、DOM 只看首条命中抽屉头部），v0.3.7 已修 DOM 扫描评论区全部条目+去空白比较、拦截改读响应文本解析 JSON 并在回执带 POST 路径诊断；删除端点实测 `/browser/2/comment/v1/delete_comment/`，删后刷新「暂无评论」核验通过。发评接口响应字段/commentId 提取仍未实测捕获（回执 commentId 如实 null，视频页下次真发可补）。支持范围（2026-12-16 用户定）：仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；图文/微头条作品暂不支持（非待实测，待用户决定再开），入口快速失败。v0.3.8 收紧响应监听窗口：post 只捕获点击提交后的 POST、delete 只捕获点击删除至确认完成之间的 POST，页面加载/刷新阶段的 comment POST 不混入核验判断。风控/滑块时截图存账号 screenshots 目录，去掉 `--headless` 手动过验证。详见 `references/comment-manage.md`。
 
 ## 多话题与合集（CLI v0.3.5，2026-12-13 实测 / 0.3.4 草稿箱核验 / 0.3.5 草稿回执契约）
 

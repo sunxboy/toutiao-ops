@@ -4,7 +4,7 @@
 
 查看评论使用浏览器内 API 拦截获取结构化数据，回复和点赞使用浏览器自动化操作（避免直接 POST 被风控）。
 
-`comment post`（CLI v0.3.6，2026-12-15 新增）在自己**已发布公开**作品下发一级评论（自评/抢沙发）：走前台作品页浏览器自动化，绝不伪造发评接口。它与 `publish` 三命令不耦合——发布后有审核延迟，自动自评会撞审核中/仅我可见，须等作品公开后单独执行。联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环）：**视频页已 live 验证**——评论按钮 `.video-action-button.comment` 点开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`（占位「说点什么吧...」），提交 `button.submit-btn`（未填时 class 含 `disable`；`insertText` 整段插入后按钮仍 disable，补真实按键才解除，CLI 已处理），列表 `ul.comment-list`；试填后清空验证通过。`--article-id` 对仅我可见作品（作品接口 `reviewInfo.status=3`，即使 `itemStatus=20`）快速失败实测通过。真发实测评论发表成功；旧核验误报已在 v0.3.7 修复（DOM 扫描全部条目+去空白、拦截文本解析）。`comment delete`（v0.3.7 新增）同日实测删净并刷新核验。图文/微头条页与发评接口字段仍未验证，首次使用先 `--dry-run`。
+`comment post`（CLI v0.3.6，2026-12-15 新增）在自己**已发布公开**作品下发一级评论（自评/抢沙发）：走前台作品页浏览器自动化，绝不伪造发评接口。它与 `publish` 三命令不耦合——发布后有审核延迟，自动自评会撞审核中/仅我可见，须等作品公开后单独执行。联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环）：**视频页已 live 验证**——评论按钮 `.video-action-button.comment` 点开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`（占位「说点什么吧...」），提交 `button.submit-btn`（未填时 class 含 `disable`；`insertText` 整段插入后按钮仍 disable，补真实按键才解除，CLI 已处理），列表 `ul.comment-list`；试填后清空验证通过。`--article-id` 对仅我可见作品（作品接口 `reviewInfo.status=3`，即使 `itemStatus=20`）快速失败实测通过。真发实测评论发表成功；旧核验误报已在 v0.3.7 修复（DOM 扫描全部条目+去空白、拦截文本解析）。`comment delete`（v0.3.7 新增）同日实测删净并刷新核验。发评接口字段仍未验证。支持范围（2026-12-16 用户定）：仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；图文/微头条作品暂不支持（非待实测，待用户决定再开），入口快速失败。
 
 评论管理页为左右分栏布局：左侧评论列表，点击后右侧展示评论详情、回复输入框和子评论列表。
 
@@ -180,4 +180,4 @@ toutiao-ops comment like --comment-id "评论ID或内容片段"
 - 点赞为切换操作：已赞状态下再次点赞会取消赞
 - `--with-replies` 会增加耗时，因为需要逐条点击有回复的评论
 - 子评论数据需要点击评论后才会加载，API 中不包含子评论详情
-- `comment post` 只对已发布公开作品有效；审核中/草稿/未通过/仅我可见会被拦截（`--article-id` 路径）。视频页选择器已实测（见上）；图文/微头条与发评接口字段未实测，联调路径：`--dry-run` 跑图文/微头条 → 核对回执 `input_selector`/`submit_enabled_after_fill` → 真实提交一条核对 `comment_verified`/`commentId` → 回填选择器/字数上限。注意作品列表只查当前加载页（mp_provider 首页 10 条），更早作品 `--article-id` 可能找不到，改用 `--url`
+- `comment post` 只对已发布公开作品有效；审核中/草稿/未通过/仅我可见会被拦截（`--article-id` 路径）。视频页选择器已实测（见上）；仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；图文/微头条作品暂不支持（非待实测，待用户决定再开），入口快速失败。发评接口字段/commentId 未实测，视频页下次真发借 `post_paths_seen`/`api_response_fields` 补齐。作品列表默认翻页查找（`--max-pages` 默认 5、上限 20，v0.3.8；走页面分页控件，翻页选择器未 live 验证），仍找不到改用 `--url`；响应监听只捕获提交/删除点击窗口内的 POST（v0.3.8），加载/刷新阶段不混入核验

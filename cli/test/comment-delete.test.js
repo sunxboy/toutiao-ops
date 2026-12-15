@@ -53,7 +53,7 @@ describe('validateCommentDeleteOpts 参数校验', () => {
   });
   it('合法 --url + --comment-id', () => {
     const r = validateCommentDeleteOpts({
-      url: 'https://www.toutiao.com/article/111/', commentId: '999',
+      url: 'https://www.toutiao.com/video/111/', commentId: '999',
     });
     assert.equal(r.ok, true);
     assert.equal(r.commentId, '999');

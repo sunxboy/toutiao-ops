@@ -142,6 +142,36 @@ const COMMENT_BLOCKED_STATUSES = {
   private: '作品仅我可见（非公开已发布），不能发一级评论；改公开并过审后再试',
 };
 
+/** 翻页上限归一化：默认 5 页，钳制 1..20，非法回默认（纯函数）。 */
+export function normalizeMaxPages(value) {
+  const n = parseInt(value, 10);
+  if (Number.isNaN(n)) return 5;
+  return Math.min(20, Math.max(1, n));
+}
+
+/**
+ * 跨页查找自己作品（纯逻辑，fetchPage 可注入便于单测）。
+ * fetchPage(pageIndex) 返回该页归一化条目数组。找到即停；空页、
+ * 与上一页完全重复（下一页按钮失效）、达到 maxPages 时终止。
+ * 返回 { item, pagesSearched, stopReason }，item 未找到为 null。
+ */
+export async function searchOwnContentPages(fetchPage, articleId, { maxPages } = {}) {
+  const limit = normalizeMaxPages(maxPages);
+  let prevSignature = null;
+  for (let i = 0; i < limit; i++) {
+    const items = (await fetchPage(i)) || [];
+    if (!items.length) return { item: null, pagesSearched: i + 1, stopReason: 'empty_page' };
+    const found = findOwnContent(items, articleId);
+    if (found) return { item: found, pagesSearched: i + 1, stopReason: 'found' };
+    const signature = items.map((it) => it.itemId || it.groupId || '').join(',');
+    if (signature && signature === prevSignature) {
+      return { item: null, pagesSearched: i + 1, stopReason: 'duplicate_page' };
+    }
+    prevSignature = signature;
+  }
+  return { item: null, pagesSearched: limit, stopReason: 'max_pages' };
+}
+
 /** 状态拦截：非公开已发布状态返回拦截原因（含 status 标识），否则 null。 */
 export function commentBlockReason(item) {
   const status = item?.status;
@@ -153,7 +183,7 @@ export function commentBlockReason(item) {
 
 // ── 浏览器流程 ────────────────────────────────────────────────────────
 
-async function scrapeContentPage(page) {
+async function collectContentResponses(page, action) {
   const apiResponses = [];
   const onResponse = async (response) => {
     const url = response.url();
@@ -169,14 +199,52 @@ async function scrapeContentPage(page) {
   };
   page.on('response', onResponse);
   try {
-    await page.goto(CONTENT_PAGE, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await waitForStable(page);
-    await sleep(2000, 3000);
-    await dismissOverlays(page);
+    await action();
   } finally {
     page.off?.('response', onResponse);
   }
   return apiResponses;
+}
+
+async function scrapeContentPage(page) {
+  return collectContentResponses(page, async () => {
+    await page.goto(CONTENT_PAGE, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForStable(page);
+    await sleep(2000, 3000);
+    await dismissOverlays(page);
+  });
+}
+
+/**
+ * 点击作品列表「下一页」（翻页查找老作品用）。
+ * mp_provider 接口分页参数无实测确据，不编造参数改请求；走页面自身
+ * 分页控件触发其请求再拦截。选择器未经 live 验证（2026-12-16 无
+ * 登录态），多选择器+文本回退；找不到/禁用返回 false 终止翻页。
+ */
+async function clickNextContentPage(page) {
+  const clicked = await page.evaluate(() => {
+    const selectors = [
+      '.arco-pagination-item-next',
+      '[class*="pagination"] [class*="next"]',
+      '[class*="pager"] [class*="next"]',
+    ];
+    const isDisabled = (el) => el.disabled === true
+      || el.getAttribute('aria-disabled') === 'true'
+      || /(^|\s)(disable|disabled|is-disabled)(\s|$)/.test(el.className || '');
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el && !isDisabled(el)) { el.click(); return true; }
+    }
+    const byText = [...document.querySelectorAll('button, a, li, span')]
+      .find((el) => (el.textContent || '').trim() === '下一页' && !isDisabled(el));
+    if (byText) { byText.click(); return true; }
+    return false;
+  }).catch(() => false);
+  if (!clicked) return false;
+  await waitForStable(page);
+  await sleep(2000, 3000);
+  await dismissOverlays(page);
+  return true;
 }
 
 async function scrapeContentDom(page) {
@@ -233,15 +301,38 @@ export async function listContent(opts) {
 }
 
 /**
- * 在自己作品列表中解析指定作品（comment post --article-id 路径复用）。
- * 调用方须已 ensureLoggedIn。返回归一化条目（含精确前台 url 与 status），
- * 列表中找不到返回 null（调用方决定 --type 兜底拼 URL 或报错）。
- * 注意：只查作品管理页当前加载的列表（首页），更早的作品可能不在其中。
+ * 跨页在自己作品列表中查找指定作品（comment post --article-id 复用）。
+ * 调用方须已 ensureLoggedIn。首页 10 条之外靠页面分页控件逐页翻
+ * （默认最多 5 页，opts.maxPages 可调 1..20）；找到即停，空页/
+ * 重复页/无下一页终止。返回 { item, pagesSearched, stopReason }。
+ * 翻页控件选择器未经 live 验证（2026-12-16 无登录态）。
  */
-export async function resolveOwnContent(page, articleId) {
-  const apiResponses = await scrapeContentPage(page);
-  const fromApi = findOwnContent(extractContentItems(apiResponses.map(r => r.data)), articleId);
-  if (fromApi) return fromApi;
-  const domItems = (await scrapeContentDom(page)).map(normalizeContentItem);
-  return findOwnContent(domItems, articleId);
+export async function searchOwnContent(page, articleId, opts = {}) {
+  let firstPage = true;
+  const fetchPage = async () => {
+    let apiResponses;
+    if (firstPage) {
+      firstPage = false;
+      apiResponses = await scrapeContentPage(page);
+    } else {
+      let advanced = false;
+      apiResponses = await collectContentResponses(page, async () => {
+        advanced = await clickNextContentPage(page);
+      });
+      if (!advanced) return [];
+    }
+    const fromApi = extractContentItems(apiResponses.map((r) => r.data));
+    if (fromApi.length) return fromApi;
+    return (await scrapeContentDom(page)).map(normalizeContentItem);
+  };
+  return searchOwnContentPages(fetchPage, articleId, { maxPages: opts.maxPages });
+}
+
+/**
+ * 在自己作品列表中解析指定作品（兼容旧调用方）。
+ * 返回归一化条目（含精确前台 url 与 status），找不到返回 null。
+ */
+export async function resolveOwnContent(page, articleId, opts = {}) {
+  const { item } = await searchOwnContent(page, articleId, opts);
+  return item;
 }

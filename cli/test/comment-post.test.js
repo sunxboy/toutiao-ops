@@ -79,9 +79,11 @@ describe('validateCommentPostOpts 参数校验', () => {
 
   it('--type 非法值 → 报错；合法值透传（仅 article-id 兜底拼 URL 用）', () => {
     assert.equal(validateCommentPostOpts({ articleId: '1', content: '好', type: 'photo' }).reason, 'bad_type');
-    const r = validateCommentPostOpts({ articleId: '1', content: '好', type: 'weitoutiao' });
+    // 2026-12-16 范围：仅视频作品，图文/微头条 --type 入口拒绝
+    assert.equal(validateCommentPostOpts({ articleId: '1', content: '好', type: 'weitoutiao' }).reason, 'unsupported_content_type');
+    const r = validateCommentPostOpts({ articleId: '1', content: '好', type: 'video' });
     assert.equal(r.ok, true);
-    assert.equal(r.type, 'weitoutiao');
+    assert.equal(r.type, 'video');
   });
 });
 

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays, getAccountDir, getScreenshotDir } from './browser.js';
 import { ensureLoggedIn } from './auth-guard.js';
-import { buildContentUrl, commentBlockReason, resolveOwnContent, CONTENT_TYPES } from './content-manage.js';
+import { buildContentUrl, commentBlockReason, normalizeMaxPages, searchOwnContent, CONTENT_TYPES } from './content-manage.js';
 
 const COMMENT_PAGE = 'https://mp.toutiao.com/profile_v4/manage/comment/all';
 
@@ -384,6 +384,21 @@ export const COMMENT_OPEN_SELECTORS = [
   'button[class*="comment"]',
 ];
 
+/**
+ * 响应捕获窗口（Gemini 2026-12-16 复查收口）：只在 begin()..end()
+ * 之间接受 POST 响应。post 在点击提交时 begin，delete 在点击删除
+ * 前 begin、确认后 end（刷新复查前已关闭），页面加载/刷新阶段含
+ * comment 的 POST 不混入提交/删除响应判断。
+ */
+export function createCaptureWindow() {
+  let capturing = false;
+  return {
+    begin() { capturing = true; },
+    end() { capturing = false; },
+    accepts() { return capturing; },
+  };
+}
+
 /** 提交按钮 class 是否表示禁用（实测 class=submit-btn disable，非 disabled 属性）。 */
 export function submitDisabledFromClass(className) {
   return /(^|\s)(disable|disabled|is-disabled)(\s|$)/.test(String(className || ''));
@@ -405,6 +420,22 @@ export function detectRiskPrompt(text) {
 }
 
 /**
+ * 支持范围（用户 2026-12-16 定）：comment post/delete 现阶段仅支持
+ * 视频作品、纯文字评论；图文/微头条作品暂不支持（非待实测，待用户
+ * 决定再开），入口快速失败，不尝试未验证选择器。
+ * 返回拒绝原因或 null（纯函数，--article-id 解析结果亦用此判定）。
+ */
+export function unsupportedCommentTypeReason(item = {}) {
+  const type = item.type || null;
+  if (type === 'video') return null;
+  if (type === 'article' || type === 'weitoutiao') {
+    return `暂不支持${type === 'article' ? '图文' : '微头条'}作品评论，仅支持视频作品`;
+  }
+  if (/toutiao\.com\/video\//.test(item.url || '')) return null;
+  return '无法确认作品为视频类型，暂不支持评论，仅支持视频作品';
+}
+
+/**
  * 校验 comment post 参数（纯函数）。
  * --article-id 与 --url 二选一必填、互斥；--content 必填非空且
  * ≤MAX_COMMENT_LENGTH；--type 仅 article-id 兜底拼 URL 时用。
@@ -422,6 +453,7 @@ export function validateCommentPostOpts(opts = {}) {
 
   let type = opts.type != null && String(opts.type).trim() !== '' ? String(opts.type).trim() : null;
   if (type && !CONTENT_TYPES.includes(type)) return { ok: false, reason: 'bad_type' };
+  if (type && type !== 'video') return { ok: false, reason: 'unsupported_content_type' };
 
   let parsedId = articleId;
   if (url) {
@@ -433,8 +465,9 @@ export function validateCommentPostOpts(opts = {}) {
       parsedId = m[2];
       if (!type) type = m[1] === 'w' ? 'weitoutiao' : m[1];
     }
+    if (type !== 'video') return { ok: false, reason: 'unsupported_content_type' };
   }
-  return { ok: true, articleId: parsedId, url, type, content };
+  return { ok: true, articleId: parsedId, url, type, content, maxPages: normalizeMaxPages(opts.maxPages) };
 }
 
 /**
@@ -593,6 +626,7 @@ export async function postComment(opts = {}) {
       content_required: '--content 必填且不能为空',
       content_too_long: `--content 超过保守上限 ${MAX_COMMENT_LENGTH} 字（平台上限未经真实登录态验证）`,
       bad_type: '--type 只能是 article|video|weitoutiao',
+      unsupported_content_type: '暂不支持图文/微头条作品评论，仅支持视频作品（纯文字评论）',
       url_invalid: '--url 不是合法 URL',
       url_not_toutiao: '--url 必须是 toutiao.com 域名',
     };
@@ -609,10 +643,15 @@ export async function postComment(opts = {}) {
     let type = v.type;
     let ownershipVerified = false;
     let ownStatus = null;
+    let ownSearchPages = null;
 
     if (!targetUrl) {
-      const own = await resolveOwnContent(page, v.articleId);
+      const searched = await searchOwnContent(page, v.articleId, { maxPages: v.maxPages });
+      ownSearchPages = searched.pagesSearched;
+      const own = searched.item;
       if (own) {
+        const unsupported = unsupportedCommentTypeReason(own);
+        if (unsupported) throw new Error(`${unsupported}（articleId=${v.articleId}，type=${own.type}）`);
         ownStatus = own.status;
         const blocked = commentBlockReason(own);
         if (blocked) throw new Error(`不能对该作品发一级评论：${blocked}（articleId=${v.articleId}）`);
@@ -626,7 +665,7 @@ export async function postComment(opts = {}) {
         targetUrl = buildContentUrl(type, v.articleId);
         // 列表未找到、靠 --type 兜底拼 URL：归属未核验，如实标注
       } else {
-        throw new Error(`未在自己作品列表（当前加载页）找到 ${v.articleId}；请确认 ID，或加 --type <article|video|weitoutiao> 兜底拼 URL，或改用 --url`);
+        throw new Error(`未在自己作品列表前 ${searched.pagesSearched} 页找到 ${v.articleId}（${searched.stopReason}）；请确认 ID，或加大 --max-pages（上限 20），或加 --type <article|video|weitoutiao> 兜底拼 URL，或改用 --url`);
       }
     }
 
@@ -636,14 +675,15 @@ export async function postComment(opts = {}) {
     // （仅 pathname，不含查询串/凭据）作诊断，供回执排查。
     const postResponses = [];
     const postPathsSeen = [];
-    let submitClickedAt = 0;
+    const captureWindow = createCaptureWindow();
     page.on('response', async (response) => {
       try {
+        if (!captureWindow.accepts()) return;
         const req = response.request();
         if (req.method() !== 'POST') return;
         let pathname = '';
         try { pathname = new URL(response.url()).pathname; } catch {}
-        if (submitClickedAt && pathname && postPathsSeen.length < 20) {
+        if (pathname && postPathsSeen.length < 20) {
           postPathsSeen.push(pathname);
         }
         if (!response.url().includes('comment')) return;
@@ -767,7 +807,7 @@ export async function postComment(opts = {}) {
         verificationReason: 'dry_run_not_submitted',
         ownershipVerified, dryRun: true, submitted: false,
         extra: {
-          input_selector: found.selector, own_status: ownStatus,
+          input_selector: found.selector, own_status: ownStatus, own_search_pages: ownSearchPages,
           ownership_method: ownershipMethod,
           submit_enabled_after_fill: submitEnabledAfterFill,
         },
@@ -789,7 +829,7 @@ export async function postComment(opts = {}) {
       throw new Error(`评论发布按钮仍为 disabled（内容可能未被页面接受），未提交${shot ? `，截图：${shot}` : ''}`);
     }
 
-    submitClickedAt = Date.now();
+    captureWindow.begin();
     await submit.el.click();
     // 等发评接口响应（最多约 8 秒）
     let apiResult = null;
@@ -815,7 +855,7 @@ export async function postComment(opts = {}) {
         commentId: apiResult.commentId, commentVerified: true,
         verificationMethod: 'api', ownershipVerified,
         dryRun: false, submitted: true,
-        extra: { own_status: ownStatus, ownership_method: ownershipMethod, api_path: apiPath },
+        extra: { own_status: ownStatus, own_search_pages: ownSearchPages, ownership_method: ownershipMethod, api_path: apiPath },
       });
     }
 
@@ -845,7 +885,7 @@ export async function postComment(opts = {}) {
       verificationReason: domOk ? null : 'no_api_or_dom_evidence',
       ownershipVerified, dryRun: false, submitted: true,
       extra: {
-        own_status: ownStatus, ownership_method: ownershipMethod,
+        own_status: ownStatus, own_search_pages: ownSearchPages, ownership_method: ownershipMethod,
         api_responses_seen: postResponses.length,
         api_response_fields: postResponses.map(({ json }) => Object.keys(json || {})),
         post_paths_seen: postPathsSeen,
@@ -888,6 +928,7 @@ export function validateCommentDeleteOpts(opts = {}) {
     articleId = m[2];
     type = m[1] === 'w' ? 'weitoutiao' : m[1];
   }
+  if (type !== 'video') return { ok: false, reason: 'unsupported_content_type' };
   return { ok: true, url, articleId, type, commentId, content };
 }
 
@@ -1088,6 +1129,7 @@ export async function deleteComment(opts = {}) {
       url_not_toutiao: '--url 必须是 toutiao.com 域名',
       comment_id_and_content_conflict: '--comment-id 与 --content 只能二选一',
       comment_id_or_content_required: '必须提供 --comment-id 或 --content 片段之一',
+      unsupported_content_type: '暂不支持图文/微头条作品评论删除，仅支持视频作品',
     };
     throw new Error(`comment delete 参数不合法（${v.reason}）：${hints[v.reason] || ''}`);
   }
@@ -1100,14 +1142,15 @@ export async function deleteComment(opts = {}) {
 
     const deleteResponses = [];
     const postPathsSeen = [];
-    let deleteClickedAt = 0;
+    const captureWindow = createCaptureWindow();
     page.on('response', async (response) => {
       try {
+        if (!captureWindow.accepts()) return;
         const req = response.request();
         if (req.method() !== 'POST') return;
         let pathname = '';
         try { pathname = new URL(response.url()).pathname; } catch {}
-        if (deleteClickedAt && pathname && postPathsSeen.length < 20) {
+        if (pathname && postPathsSeen.length < 20) {
           postPathsSeen.push(pathname);
         }
         if (!response.url().includes('comment')) return;
@@ -1162,14 +1205,20 @@ export async function deleteComment(opts = {}) {
       });
     }
 
-    deleteClickedAt = Date.now();
-    const clicked = await clickDeleteAtIndex(page, match.index);
-    if (!clicked) {
-      throw new Error('目标评论的「删除」入口点击失败，未删除任何评论');
+    let confirmLabel = null;
+    captureWindow.begin();
+    try {
+      const clicked = await clickDeleteAtIndex(page, match.index);
+      if (!clicked) {
+        throw new Error('目标评论的「删除」入口点击失败，未删除任何评论');
+      }
+      await sleep(1000, 1800);
+      confirmLabel = await clickConfirmDialog(page);
+      await sleep(2000, 3000);
+    } finally {
+      // 刷新复查前关闭窗口，刷新阶段 POST 不入 deleteResponses
+      captureWindow.end();
     }
-    await sleep(1000, 1800);
-    const confirmLabel = await clickConfirmDialog(page);
-    await sleep(2000, 3000);
 
     // 核验：当前页标记消失 + 刷新后重新打开评论区仍消失
     const absentNow = await page.evaluate((m) => {

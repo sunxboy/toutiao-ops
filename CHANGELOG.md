@@ -1,5 +1,34 @@
 # Changelog
 
+## CLI 0.3.8 / SKILL 1.3.8 — 2026-12-16
+
+Gemini 复查（share.gemini.google/aGMXbwzy4EXP）三点收口，
+npm test 108 → 121 全绿（先写失败测试
+`test/comment-capture-pagination.test.js` 再实现）：
+
+1. **监听窗口收紧**：此前 post/delete 只对 POST 路径诊断做了
+   点击后过滤，响应数组本身未加保护，页面加载阶段含 comment
+   的 POST 可能混入提交/删除核验；delete 刷新复查阶段同理。
+   新增 `createCaptureWindow()`：post 点击提交时 begin，delete
+   点击删除前 begin、确认完成后 end（finally 保证刷新前关闭，
+   点击失败亦关闭），窗口外 POST 一律不捕获。
+2. **老作品翻页查找**：`resolveOwnContent` 此前只查 mp_provider
+   首页 10 条。新增 `searchOwnContent`/`searchOwnContentPages`
+   跨页查找（找到即停；空页/重复页/无下一页终止），
+   `comment post --max-pages <n>` 透传（默认 5、上限 20），
+   回执新增 `own_search_pages`，未找到报错报告已翻页数与
+   终止原因并建议加大上限或改用 `--url`。mp_provider 分页
+   参数无实测确据，不编造接口参数，走页面分页控件触发请求
+   再拦截；翻页选择器未经 live 验证（本次无登录态）。
+3. **支持范围收紧（用户 2026-12-16 定）**：comment post/delete
+   仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；
+   图文/微头条作品暂不支持（非待实测，待用户决定再开），
+   `--url`/`--type`/`--article-id` 解析出非视频类型均入口
+   快速失败，不尝试未验证选择器。Gemini 第 2 点据此关闭。
+   仍未验证：发评接口响应字段与 commentId 提取、500 字
+   上限、翻页选择器——视频页下次真发借
+   `post_paths_seen`/`api_response_fields` 补齐。
+
 ## CLI 0.3.7 / SKILL 1.3.7 — 2026-12-16
 
 真发测试评论闭环（用户指定仅我可见视频 7719421508191388189，
