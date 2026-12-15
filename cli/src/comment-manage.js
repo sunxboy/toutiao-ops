@@ -341,18 +341,24 @@ async function extractCommentsFromDOM(page) {
 // 无法在自己作品下发一级评论。post 独立于 publish（发布后有审核延迟，
 // 不强耦合自动自评）。走前台页面浏览器自动化，绝不用 browserFetch()
 // 伪造发评接口（a_bogus/_signature 签名与风控）。
-// ⚠️ 选择器与发评接口字段未经真实登录态联调验证（2026-12-15 新增时
-// 用户未提供 cookie，未真实发表任何评论）；首次使用先 --dry-run 分别
-// 跑图文/微头条/视频，核对评论框定位与回执，再真实提交。
+// 联调状态（2026-12-15 真实登录态 dry-run，未真实发表任何评论）：
+// 视频页已 live 验证——评论按钮 .video-action-button.comment 点开
+// .ttp-comment-wrapper 抽屉，输入框 div.comment-textarea
+// [contenteditable=true]（占位「说点什么吧...」），提交
+// button.submit-btn（未填时 class 含 disable），列表 ul.comment-list。
+// 图文/微头条页与发评接口字段仍未验证，首次使用先 --dry-run。
 
 /**
- * 评论字数保守上限。仓库与平台已知资料无确据，未经真实登录态验证；
- * 取 500 字保守值前置拦截，联调确认平台上限后回填修正。
+ * 评论字数保守上限。仓库与平台已知资料无确据，2026-12-15 dry-run
+ * 联调未真实提交、未触达上限；取 500 字保守值前置拦截。
  */
 export const MAX_COMMENT_LENGTH = 500;
 
 /** 一级评论输入框选择器（按优先级排序，覆盖图文/微头条/视频，未实测）。 */
 export const COMMENT_INPUT_SELECTORS = [
+  // 2026-12-15 视频页实测：抽屉内 contenteditable div，非 textarea
+  '.ttp-comment-wrapper .comment-textarea[contenteditable="true"]',
+  '.comment-textarea[contenteditable="true"]',
   '.ttp-comment-wrapper textarea',
   '[class*="comment"] textarea',
   'textarea[placeholder*="评论"]',
@@ -363,11 +369,25 @@ export const COMMENT_INPUT_SELECTORS = [
 
 /** 评论提交按钮选择器（按优先级排序，未实测）；另有文本回退（评论/发布/发送）。 */
 export const COMMENT_SUBMIT_SELECTORS = [
+  // 2026-12-15 视频页实测：button.submit-btn，未填时 class 含 disable
+  '.ttp-comment-wrapper .submit-btn',
+  '.ttp-comment-input .submit-btn',
   '.ttp-comment-wrapper [class*="submit"]',
   '[class*="comment"] [class*="submit"]',
   '[class*="comment"] button[class*="primary"]',
   '[class*="comment"] button',
 ];
+
+/** 打开评论区入口（视频页实测 .video-action-button.comment 点开抽屉）。 */
+export const COMMENT_OPEN_SELECTORS = [
+  '.video-action-button.comment',
+  'button[class*="comment"]',
+];
+
+/** 提交按钮 class 是否表示禁用（实测 class=submit-btn disable，非 disabled 属性）。 */
+export function submitDisabledFromClass(className) {
+  return /(^|\s)(disable|disabled|is-disabled)(\s|$)/.test(String(className || ''));
+}
 
 const LOGIN_PROMPT_PATTERNS = ['登录后评论', '登录后发表', '请先登录', '登录后参与讨论'];
 const RISK_PROMPT_PATTERNS = ['滑块', '验证码', '安全验证', '操作频繁', '访问过于频繁', '请完成验证'];
@@ -486,13 +506,13 @@ export function buildCommentPostReceipt({
   };
 }
 
-function readAccountUserId(account) {
+function readAccountMeta(account) {
   try {
     const metaPath = join(getAccountDir(account), 'meta.json');
-    if (!existsSync(metaPath)) return '';
+    if (!existsSync(metaPath)) return { userId: '', username: '' };
     const meta = JSON.parse(readFileSync(metaPath, 'utf-8'));
-    return meta.userId ? String(meta.userId) : '';
-  } catch { return ''; }
+    return { userId: meta.userId ? String(meta.userId) : '', username: meta.username || '' };
+  } catch { return { userId: '', username: '' }; }
 }
 
 async function screenshotForError(page, account, tag) {
@@ -515,6 +535,20 @@ async function findCommentInput(page) {
   return null;
 }
 
+/**
+ * 填入评论内容。实测（2026-12-15 视频页）：insertText 整段插入后
+ * 文本在框内但提交按钮仍 disable（未触发框架的输入监听），补一个
+ * 真实按键（空格+退格）后 disable 解除。逐字 type 中文有丢字风险，
+ * 故 insertText + 按键唤醒。
+ */
+async function fillCommentInput(page, content) {
+  await page.keyboard.insertText(content);
+  await sleep(300, 500);
+  await page.keyboard.type(' ', { delay: 60 });
+  await page.keyboard.press('Backspace');
+  await sleep(300, 500);
+}
+
 async function findSubmitButton(page) {
   for (const selector of COMMENT_SUBMIT_SELECTORS) {
     const els = await page.$$(selector).catch(() => []);
@@ -524,7 +558,7 @@ async function findSubmitButton(page) {
       if (/^(评论|发布|发送)$/.test(text) || selector.includes('submit')) {
         const disabled = await el.evaluate(
           (n) => n.disabled === true || n.getAttribute('aria-disabled') === 'true'
-            || /(^|\s)(disabled|is-disabled)(\s|$)/.test(n.className || ''),
+            || /(^|\s)(disable|disabled|is-disabled)(\s|$)/.test(n.className || ''),
         ).catch(() => false);
         return { el, selector, text, disabled };
       }
@@ -616,25 +650,37 @@ export async function postComment(opts = {}) {
     }
 
     // --url 路径归属核验（article-id 路径已由自己作品列表核验）
+    let ownershipMethod = ownershipVerified ? 'own_content_list' : null;
     if (v.url) {
-      const metaUserId = readAccountUserId(opts.account);
-      const pageAuthorId = await page.evaluate(() => {
+      const meta = readAccountMeta(opts.account);
+      const pageAuthor = await page.evaluate(() => {
         const sels = [
           '[class*="author"] a[href*="/c/user/"]', '[class*="author"] a[href*="/user/"]',
           '.article-meta a[href*="/c/user/"]', '[class*="user-info"] a[href*="/c/user/"]',
         ];
+        let id = '';
         for (const sel of sels) {
           const a = document.querySelector(sel);
           const m = (a?.getAttribute('href') || '').match(/user\/(\d+)/);
-          if (m) return m[1];
+          if (m) { id = m[1]; break; }
         }
-        return '';
-      }).catch(() => '');
-      const own = compareOwnership(metaUserId, pageAuthorId);
+        // 视频页实测（2026-12-15）：作者链接为 /c/user/token/... 无数字 ID，
+        // 昵称在 .author-name；数字 ID 拿不到时用昵称与 meta.username 比对。
+        const name = document.querySelector('.author-name')?.textContent?.trim() || '';
+        return { id, name };
+      }).catch(() => ({ id: '', name: '' }));
+      const own = compareOwnership(meta.userId, pageAuthor.id);
       if (own.mismatch) {
         throw new Error(`详情页作者 ID 与当前账号 userId 不一致，拒绝评论（防误评他人作品）：${targetUrl}`);
       }
-      ownershipVerified = own.verified;
+      if (own.verified) {
+        ownershipVerified = true;
+        ownershipMethod = 'author_id';
+      } else if (meta.username && pageAuthor.name && meta.username === pageAuthor.name) {
+        // 昵称一致弱于 ID 一致（可能重名），方法如实标注
+        ownershipVerified = true;
+        ownershipMethod = 'author_name';
+      }
     }
 
     // 滚动触发评论区懒加载
@@ -647,6 +693,18 @@ export async function postComment(opts = {}) {
     await dismissOverlays(page);
 
     let found = await findCommentInput(page);
+    if (!found) {
+      // 视频页实测：先点评论按钮打开评论抽屉，输入框才出现
+      for (const sel of COMMENT_OPEN_SELECTORS) {
+        const btn = await page.$(sel).catch(() => null);
+        if (btn && await btn.isVisible().catch(() => false)) {
+          await btn.click().catch(() => {});
+          await sleep(1500, 2500);
+          found = await findCommentInput(page);
+          if (found) break;
+        }
+      }
+    }
     if (!found) {
       // 折叠态评论框：先点「写评论/说点什么」占位再找输入框
       const clicked = await page.evaluate(() => {
@@ -671,20 +729,35 @@ export async function postComment(opts = {}) {
     }
 
     if (dryRun) {
+      // 试填后清空，验证输入框可聚焦、提交按钮 disabled 可解除；绝不提交
+      let submitEnabledAfterFill = null;
+      try {
+        await found.el.click();
+        await sleep(300, 500);
+        await fillCommentInput(page, content);
+        const submitProbe = await findSubmitButton(page);
+        submitEnabledAfterFill = submitProbe ? !submitProbe.disabled : null;
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Backspace');
+        await sleep(300, 500);
+      } catch {}
       return buildCommentPostReceipt({
         articleId: v.articleId, url: targetUrl, type,
         commentId: null, commentVerified: false, verificationMethod: 'none',
         verificationReason: 'dry_run_not_submitted',
         ownershipVerified, dryRun: true, submitted: false,
-        extra: { input_selector: found.selector, own_status: ownStatus },
+        extra: {
+          input_selector: found.selector, own_status: ownStatus,
+          ownership_method: ownershipMethod,
+          submit_enabled_after_fill: submitEnabledAfterFill,
+        },
       });
     }
 
-    // 中文输入：聚焦后 insertText 整段插入，避免逐字 type 丢字
+    // 中文输入：聚焦后 insertText 整段插入 + 按键唤醒（见 fillCommentInput）
     await found.el.click();
     await sleep(300, 500);
-    await page.keyboard.insertText(content);
-    await sleep(500, 800);
+    await fillCommentInput(page, content);
 
     const submit = await findSubmitButton(page);
     if (!submit) {
@@ -716,7 +789,7 @@ export async function postComment(opts = {}) {
         commentId: apiResult.commentId, commentVerified: true,
         verificationMethod: 'api', ownershipVerified,
         dryRun: false, submitted: true,
-        extra: { own_status: ownStatus },
+        extra: { own_status: ownStatus, ownership_method: ownershipMethod },
       });
     }
 
@@ -741,7 +814,7 @@ export async function postComment(opts = {}) {
       verificationMethod: domOk ? 'dom' : 'none',
       verificationReason: domOk ? null : 'no_api_or_dom_evidence',
       ownershipVerified, dryRun: false, submitted: true,
-      extra: { own_status: ownStatus, ...(shot ? { screenshot: shot } : {}) },
+      extra: { own_status: ownStatus, ownership_method: ownershipMethod, ...(shot ? { screenshot: shot } : {}) },
     });
   } finally {
     await closeBrowser(context);

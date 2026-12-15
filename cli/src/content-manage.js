@@ -43,6 +43,7 @@ export function inferContentType(raw = {}) {
   if (t === 'weitoutiao' || /微头条/.test(t)) return 'weitoutiao';
   if (t === 'article' || /图文|文章/.test(t)) return 'article';
   if (raw.is_video === true || raw.is_video === 1) return 'video';
+  if (raw.videoInfo && typeof raw.videoInfo === 'object') return 'video';
   return 'unknown';
 }
 
@@ -52,6 +53,10 @@ export function inferContentType(raw = {}) {
  * 其余数字码如实 unknown，不猜。
  */
 export function normalizeContentStatus(raw = {}) {
+  // 实测（2026-12-13 合集核查 + 2026-12-15 作品列表）：reviewInfo.status=3
+  // = 仅我可见，即使 itemStatus=20（已发布）也非公开，优先判 private。
+  const reviewStatus = raw.reviewInfo?.status ?? raw.review_info?.status ?? raw.review_status;
+  if (reviewStatus === 3 || reviewStatus === '3') return 'private';
   const text = String(
     raw.status_text ?? raw.status_label ?? raw.review_status_text
     ?? (typeof raw.status === 'string' ? raw.status : '') ?? '',
@@ -61,20 +66,23 @@ export function normalizeContentStatus(raw = {}) {
   if (/未通过|驳回|拒绝|违规/.test(text)) return 'rejected';
   if (/审核中|审查中|审核/.test(text)) return 'reviewing';
   if (/已发布|发布成功|已上线|published/i.test(text)) return 'published';
-  const code = raw.item_status ?? raw.ItemStatus ?? (typeof raw.status === 'number' ? raw.status : null);
+  const code = raw.item_status ?? raw.itemStatus ?? raw.ItemStatus ?? (typeof raw.status === 'number' ? raw.status : null);
   if (code === 20 || code === '20') return 'published';
   return 'unknown';
 }
 
 /** 单条作品归一化：原字段保留 + itemId/groupId/title/type/status/url。 */
 export function normalizeContentItem(raw = {}) {
-  const itemIdRaw = raw.item_id ?? raw.itemId ?? raw.item_id_str ?? raw.id_str ?? raw.id ?? null;
-  const groupIdRaw = raw.group_id ?? raw.groupId ?? raw.group_id_str ?? null;
+  const itemIdRaw = raw.item_id ?? raw.itemId ?? raw.item_id_str ?? raw.gidStr ?? raw.id_str ?? raw.id ?? null;
+  const groupIdRaw = raw.group_id ?? raw.groupId ?? raw.groupID ?? raw.group_id_str ?? null;
   const itemId = itemIdRaw == null || itemIdRaw === '' ? null : String(itemIdRaw);
   const groupId = groupIdRaw == null || groupIdRaw === '' ? null : String(groupIdRaw);
   const type = inferContentType(raw);
-  const url = raw.url || raw.article_url || raw.share_url
-    || buildContentUrl(type, itemId || groupId) || null;
+  // articleURL/displayURL 实测为 m.toutiaoimg.com schema 链接，非前台 URL，
+  // 不采用；优先真实前台链接，否则按类型+ID 构造。
+  const frontUrl = [raw.url, raw.article_url, raw.share_url]
+    .find((u) => typeof u === 'string' && /toutiao\.com\/(article|video|w)\//.test(u));
+  const url = frontUrl || buildContentUrl(type, itemId || groupId) || null;
   return {
     ...raw,
     itemId,
@@ -92,7 +100,15 @@ export function extractContentItems(apiDataList = []) {
   const pushAll = (arr) => {
     if (!Array.isArray(arr)) return;
     for (const it of arr) {
-      if (it && typeof it === 'object' && (it.item_id ?? it.itemId ?? it.item_id_str ?? it.id_str ?? it.group_id) != null) {
+      if (!it || typeof it !== 'object') continue;
+      // mp_provider 真实形状（2026-12-15 实测）：assembleCell.itemCell
+      // { articleBase:{gidStr,title,itemStatus,visibilityLevel}, videoInfo, reviewInfo }
+      const cell = it.assembleCell?.itemCell;
+      if (cell?.articleBase?.gidStr) {
+        items.push(normalizeContentItem({ ...cell.articleBase, videoInfo: cell.videoInfo, reviewInfo: cell.reviewInfo }));
+        continue;
+      }
+      if ((it.item_id ?? it.itemId ?? it.item_id_str ?? it.gidStr ?? it.id_str ?? it.group_id) != null) {
         items.push(normalizeContentItem(it));
       }
     }
@@ -103,6 +119,8 @@ export function extractContentItems(apiDataList = []) {
     pushAll(d.data?.items);
     pushAll(d.data?.list);
     pushAll(d.data?.articles);
+    // mp_provider 的 data 是数字键对象（0..9），不是数组
+    if (d.data && typeof d.data === 'object' && !Array.isArray(d.data)) pushAll(Object.values(d.data));
     pushAll(d.data);
     pushAll(d.items);
     pushAll(d.list);
@@ -139,8 +157,10 @@ async function scrapeContentPage(page) {
   const apiResponses = [];
   const onResponse = async (response) => {
     const url = response.url();
-    if ((url.includes('/pgc/ma/') && url.includes('content'))
-      || (url.includes('/api/') && url.includes('article'))) {
+    // 实测（2026-12-15）：作品列表接口为 /api/feed/mp_provider/v1/；
+    // 旧的 /api/+article 宽松过滤会误拦消息列表（msg_list）。
+    if (url.includes('mp_provider')
+      || (url.includes('/pgc/ma/') && url.includes('content'))) {
       try {
         const json = await response.json();
         apiResponses.push({ url, data: json });

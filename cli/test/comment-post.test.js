@@ -148,6 +148,35 @@ describe('normalizeContentItem 作品条目归一化（增量，保留原字段�
   });
 });
 
+describe('mp_provider 真实形状归一化（2026-12-15 登录态实测）', () => {
+  it('assembleCell.itemCell.articleBase + reviewInfo.status=3 → private（仅我可见）', () => {
+    const items = extractContentItems([{
+      errno: 0, total_number: 72,
+      data: {
+        0: { assembleCell: { itemCell: {
+          articleBase: { gidStr: '7719421508191388189', groupID: '7719421508191388189',
+            title: '[中文配音] Fowler谈重构的6种工作流', itemStatus: 20, visibilityLevel: 0,
+            articleURL: 'https://m.toutiaoimg.com/i7719421508191388189/' },
+          videoInfo: { duration: 1624 },
+          reviewInfo: { status: 3 },
+        } } },
+        1: { assembleCell: { itemCell: {
+          articleBase: { gidStr: '111', title: '公开视频', itemStatus: 20, visibilityLevel: 0 },
+          videoInfo: {}, reviewInfo: { status: 1 },
+        } } },
+      },
+    }]);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].itemId, '7719421508191388189');
+    assert.equal(items[0].type, 'video');
+    assert.equal(items[0].status, 'private');
+    assert.equal(items[0].url, 'https://www.toutiao.com/video/7719421508191388189/');
+    assert.ok(commentBlockReason(items[0]).includes('private'));
+    assert.equal(items[1].status, 'published');
+    assert.equal(commentBlockReason(items[1]), null);
+  });
+});
+
 describe('commentBlockReason 状态拦截', () => {
   it('审核中/草稿/未通过/仅我可见拦截并给出原因', () => {
     for (const status of ['reviewing', 'draft', 'rejected', 'private']) {

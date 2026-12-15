@@ -161,7 +161,7 @@ npx toutiao-ops auth list
 | `publish weitoutiao` | 发布微头条 |
 | `content list` | 作品列表 |
 | `comment list` | 评论列表 |
-| `comment post` | 自己已发布作品下一级自评（--article-id/--url 二选一，--dry-run 先行，未实测） |
+| `comment post` | 自己已发布作品下一级自评（--article-id/--url 二选一，--dry-run 先行，视频页已实测） |
 | `comment reply` | 回复评论 |
 | `comment like` | 点赞评论 |
 | `analytics works` | 作品数据 |
@@ -188,7 +188,7 @@ MIT
 ## CLI v0.3.6（2026-12-15）
 
 - 新增 `comment post` 一级自评/抢沙发（Gemini 分享建议，经仓库实况核对实施）：`--article-id`（经自己作品列表解析前台 URL 与状态，审核中/草稿/未通过/仅我可见快速失败）或 `--url` 二选一互斥，`--type` 兜底拼 URL，`--dry-run` 只定位评论框不提交；回执 `commentId` 拿不到显式 `null`、`comment_verified` 只认 API/DOM 核验、归属无法核验如实 `ownership_verified=false`。与 publish 不耦合（审核延迟）。content list 回执增量新增 `normalized_items`。npm test 62 → 91 全绿（先写失败测试）。
-- ⚠️ 选择器与发评接口字段未经真实登录态联调验证（未真实发表任何评论）；首次先 `--dry-run` 分别跑图文/微头条/视频。详见 `CHANGELOG.md` 与 `references/comment-manage.md`。
+- 联调（2026-12-15 真实登录态 dry-run，未真实发表）：视频页选择器/试填/仅我可见拦截已实测；图文/微头条与发评接口字段未验证，首次先 `--dry-run`。详见 `CHANGELOG.md` 与 `references/comment-manage.md`。
 
 ## CLI v0.3.5（2026-12-15）
 

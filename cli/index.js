@@ -193,7 +193,7 @@ comment
 
 comment
   .command('post')
-  .description('在自己已发布作品下发一级评论（自评/抢沙发；选择器未经真实登录态联调验证，先 --dry-run）')
+  .description('在自己已发布作品下发一级评论（自评/抢沙发；视频页 dry-run 已实测，图文/微头条先 --dry-run）')
   .option('--article-id <id>', '自己作品 ID（推荐：经作品列表解析前台 URL 与状态，与 --url 二选一）')
   .option('--url <url>', '作品前台 URL（https://www.toutiao.com/article/<id>/ 等，与 --article-id 二选一）')
   .requiredOption('--content <content>', '评论内容（必填非空，保守上限 500 字，平台上限未实测）')

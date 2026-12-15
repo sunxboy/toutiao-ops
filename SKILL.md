@@ -83,7 +83,7 @@ toutiao-ops auth list
 | `toutiao-ops publish weitoutiao --content "..."` | 发布微头条（支持 --images / --topic / --first-publish / --declaration 等） |
 | `toutiao-ops content list` | 查看作品列表（支持 --type / --status） |
 | `toutiao-ops comment list` | 查看评论列表（支持 --with-replies 获取子评论） |
-| `toutiao-ops comment post --article-id "..." --content "..."` | 在自己已发布作品下发一级评论（自评/抢沙发；或 --url 二选一，--dry-run 先行；选择器未实测，见下） |
+| `toutiao-ops comment post --article-id "..." --content "..."` | 在自己已发布作品下发一级评论（自评/抢沙发；或 --url 二选一，--dry-run 先行；视频页已实测，见下） |
 | `toutiao-ops comment reply --comment-id "..." --content "..."` | 回复评论（支持 ID / 内容片段 / 序号定位） |
 | `toutiao-ops comment like --comment-id "..."` | 点赞评论（支持 ID / 内容片段 / 序号定位） |
 | `toutiao-ops analytics works` | 作品数据概览（支持 --type article / video / weitoutiao） |
@@ -97,12 +97,12 @@ toutiao-ops auth list
 - `--account <name>`：指定账号（默认 default），加在 `toutiao-ops` 后、子命令前
 - `--headless`：无头模式运行（默认有头模式）
 
-## 一级自评 comment post（CLI v0.3.6，2026-12-15 新增，未实测）
+## 一级自评 comment post（CLI v0.3.6，2026-12-15 新增，视频页 dry-run 实测）
 
 - `comment post --article-id <id> --content "..."`（推荐：经自己作品列表解析精确前台 URL 与状态，审核中/草稿/未通过/仅我可见快速失败）或 `--url https://www.toutiao.com/article/<id>/ --content "..."`，二选一互斥；`--type article|video|weitoutiao` 仅 article-id 列表未找到时兜底拼 URL；`--dry-run` 只定位评论框+验证登录态/归属不提交；`--headless` 可选。`--content` 必填非空、保守上限 500 字（平台上限无确据、未实测）。
 - 只对**已发布公开**作品发评；与 `publish` 三命令不耦合（发布后有审核延迟，自动自评会撞审核/仅我可见，须等公开后单独执行）。
 - 回执诚实契约（沿用 v0.3.5 精神）：`action="comment_post"`，`commentId` 拿不到显式 `null` 永不编造，`comment_verified` 只在发评接口拦截确认或 DOM 回退确认（输入框清空+首条含刚发文本）时 true，未核验时 `success=false` 且提示勿重复提交；`--url` 路径归属无法核验时 `ownership_verified=false` 如实标注，作者 ID 与账号 userId 不一致直接拒绝。dry-run 回执 `dry_run=true/submitted=false`。
-- ⚠️ **选择器与发评接口字段未经真实登录态联调验证**（新增时无 cookie、未真实发表任何评论）。首次使用先 `--dry-run` 分别跑图文/微头条/视频各一条，核对评论框定位与回执，再真实提交；风控/滑块时截图存账号 screenshots 目录，去掉 `--headless` 手动过验证。详见 `references/comment-manage.md`。
+- 联调状态（2026-12-15 真实登录态 dry-run，未真实发表）：**视频页已验证**——点 `.video-action-button.comment` 打开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`，提交 `button.submit-btn`（未填 class 含 disable；insertText 后须补真实按键才解除，CLI 已处理），试填后清空、`submit_enabled_after_fill=true`；`--article-id` 对仅我可见作品（reviewInfo.status=3）快速失败实测通过。图文/微头条页与发评接口字段仍未验证，首次先 `--dry-run`。风控/滑块时截图存账号 screenshots 目录，去掉 `--headless` 手动过验证。详见 `references/comment-manage.md`。
 
 ## 多话题与合集（CLI v0.3.5，2026-12-13 实测 / 0.3.4 草稿箱核验 / 0.3.5 草稿回执契约）
 

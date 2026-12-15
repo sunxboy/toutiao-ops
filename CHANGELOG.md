@@ -36,9 +36,18 @@ list/reply/like，reply 依赖先选中已有评论，无法在自己作品下�
    `buildContentUrl`、`normalizeContentItem`、`extractContentItems`、
    `findOwnContent`、`commentBlockReason` 供评论模块复用。
 
-⚠️ 选择器与发评接口字段**未经真实登录态联调验证**（新增时用户未
-提供 cookie，未真实发表任何评论）。首次使用先 `--dry-run` 分别跑
-图文/微头条/视频，核对后再真实提交。旧命令与旧回执字段全部保留。
+联调（同日稍晚，用户提供登录态，dry-run 未真实发表任何评论）：
+视频页选择器已 live 验证并回填——评论按钮
+`.video-action-button.comment` 点开 `.ttp-comment-wrapper` 抽屉，
+输入框 `div.comment-textarea[contenteditable=true]`，提交
+`button.submit-btn`（未填 class 含 disable；insertText 后须补真实
+按键才解除，已处理），试填后清空 `submit_enabled_after_fill=true`。
+作品列表真实接口为 `/api/feed/mp_provider/v1/`（assembleCell/
+itemCell/articleBase），归一化已按实测形状修正；
+`reviewInfo.status=3`=仅我可见（即使 itemStatus=20），
+`--article-id` 拦截实测通过。作者链接为 token 形式无数字 ID，
+归属核验回退昵称比对并以 `ownership_method` 标注。图文/微头条页
+与发评接口字段仍未验证。旧命令与旧回执字段全部保留。
 
 ## CLI 0.3.5 / SKILL 1.3.5 — 2026-12-15
 

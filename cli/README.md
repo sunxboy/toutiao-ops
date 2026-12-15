@@ -123,7 +123,7 @@ toutiao-ops publish weitoutiao \
 ```bash
 toutiao-ops content list --type article         # 作品列表
 toutiao-ops comment list --with-replies          # 评论列表（含子评论）
-toutiao-ops comment post --article-id "作品ID" --content "沙发！" --dry-run  # 一级自评（或 --url 二选一；未实测先 dry-run）
+toutiao-ops comment post --article-id "作品ID" --content "沙发！" --dry-run  # 一级自评（或 --url 二选一）
 toutiao-ops comment reply --comment-id "内容片段" --content "回复"
 toutiao-ops comment like --comment-id "1"        # 点赞第一条评论
 ```
@@ -247,7 +247,7 @@ toutiao-ops publish video --file v.mp4 --title "标题" --collection "合集名"
 
 `.secrets` 不进 git、不进 Drive，日志只打印路径与字节数。
 
-### 一级自评 comment post（CLI v0.3.6，未实测）
+### 一级自评 comment post（CLI v0.3.6，视频页 dry-run 已实测）
 
 ```bash
 toutiao-ops comment post --article-id "7718406538502750761" --content "沙发！" [--dry-run] [--headless]
@@ -257,4 +257,4 @@ toutiao-ops comment post --url "https://www.toutiao.com/article/7718406538502750
 
 - 只对已发布公开作品发评；审核中/草稿/未通过/仅我可见快速失败。与 publish 不耦合（审核延迟，公开后单独执行）。
 - `--content` 必填非空、保守上限 500 字（平台上限未实测）。回执 `commentId` 拿不到显式 `null`，`comment_verified` 只认发评接口拦截或 DOM 回退核验，未核验 `success=false` 勿重复提交；dry-run 回执 `submitted=false`。
-- ⚠️ 选择器与发评接口字段未经真实登录态联调验证（未真实发表任何评论）；首次先 `--dry-run` 分别跑图文/微头条/视频，风控时去掉 `--headless` 手动过验证（报错附截图路径）。
+- 联调（2026-12-15 dry-run，未真实发表）：视频页已实测（评论按钮开抽屉、contenteditable 输入框、submit-btn disable 解除、仅我可见拦截）；图文/微头条与发评接口字段未验证，首次先 `--dry-run`，风控时去掉 `--headless` 手动过验证（报错附截图路径）。
