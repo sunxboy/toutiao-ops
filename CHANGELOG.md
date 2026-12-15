@@ -1,5 +1,45 @@
 # Changelog
 
+## CLI 0.3.6 / SKILL 1.3.6 — 2026-12-15
+
+依据 2026-12-15 Gemini 分享建议（share.gemini.google/OYhiVX2lH4KE），
+经仓库实况逐项核对后实施（npm test 62 → 91 全绿，先写失败测试
+`test/comment-post.test.js` 再实现）：此前 comment 命令组只有
+list/reply/like，reply 依赖先选中已有评论，无法在自己作品下发一级
+评论（自评/抢沙发）；publish 三命令也无自动自评（且不强耦合：
+发布后有审核延迟）。
+
+1. **新子命令 `comment post`**：`--article-id <id> --content "..."`
+   （推荐，经自己作品列表解析精确前台 URL 与状态）或
+   `--url https://www.toutiao.com/article/<id>/ --content "..."`，
+   二选一必填、互斥校验；`--type article|video|weitoutiao` 仅
+   article-id 列表未找到时兜底拼 URL；`--dry-run` 走到定位评论框+
+   验证登录态/归属即停不提交；`--headless` 可选。`--content` 必填
+   非空、保守上限 500 字（仓库/平台无确据，未实测，联调后回填）。
+2. **执行流程**（`cli/src/comment-manage.js` 新增 `postComment`）：
+   前台页面浏览器自动化（复用 browser.js/auth-guard.js），绝不用
+   browserFetch 伪造发评接口（签名与风控）；审核中/草稿/未通过/
+   仅我可见快速失败；`--url` 校验 toutiao.com 域名，作者 ID 与
+   meta.json userId 不一致拒绝、无法核验如实
+   `ownership_verified=false`；导航前注册发评接口拦截，滚动触发
+   懒加载，多选择器回退定位一级评论框（配置数组），中文整段
+   insertText，提交前确认按钮 disabled 已解除；双重核验（接口
+   业务字段优先，DOM 回退）；风控/滑块/未登录截图报错并提示去掉
+   `--headless` 手动过验证。
+3. **回执诚实契约**（沿用 v0.3.5 精神）：`action="comment_post"`，
+   `commentId` 拿不到显式 `null` 永不编造，`comment_verified` 只在
+   API/DOM 核验通过时 true，未核验 `success=false` 并提示勿重复
+   提交；dry-run 明确 `dry_run=true/submitted=false`。
+4. **content-manage 归一化**：`listContent()` 回执增量新增
+   `normalized_items`（itemId/groupId/title/type/status/url，原字段
+   保留、`items/count` 不变）；导出 `resolveOwnContent(page, id)`、
+   `buildContentUrl`、`normalizeContentItem`、`extractContentItems`、
+   `findOwnContent`、`commentBlockReason` 供评论模块复用。
+
+⚠️ 选择器与发评接口字段**未经真实登录态联调验证**（新增时用户未
+提供 cookie，未真实发表任何评论）。首次使用先 `--dry-run` 分别跑
+图文/微头条/视频，核对后再真实提交。旧命令与旧回执字段全部保留。
+
 ## CLI 0.3.5 / SKILL 1.3.5 — 2026-12-15
 
 依据 2026-12-15 iQyg-KypKAA 两集草稿 Stage 8 复盘，draft-id-not-returned

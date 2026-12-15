@@ -4,6 +4,8 @@
 
 查看评论使用浏览器内 API 拦截获取结构化数据，回复和点赞使用浏览器自动化操作（避免直接 POST 被风控）。
 
+`comment post`（CLI v0.3.6，2026-12-15 新增）在自己**已发布公开**作品下发一级评论（自评/抢沙发）：走前台作品页浏览器自动化，绝不伪造发评接口。它与 `publish` 三命令不耦合——发布后有审核延迟，自动自评会撞审核中/仅我可见，须等作品公开后单独执行。⚠️ **选择器与发评接口字段未经真实登录态联调验证**（新增时无 cookie、未真实发表任何评论）；首次使用先 `--dry-run` 分别跑图文/微头条/视频各一条，核对评论框定位与回执，再真实提交。
+
 评论管理页为左右分栏布局：左侧评论列表，点击后右侧展示评论详情、回复输入框和子评论列表。
 
 ## 命令
@@ -12,6 +14,17 @@
 
 ```bash
 toutiao-ops comment list [--with-replies]
+```
+
+### 发一级评论（自评/抢沙发，v0.3.6 新增，未实测）
+
+```bash
+# 推荐：经自己作品列表解析前台 URL 与状态（审核中/草稿/未通过/仅我可见快速失败）
+toutiao-ops comment post --article-id "7718406538502750761" --content "沙发！补充一点……"
+# 或直接给前台 URL（二选一，互斥）
+toutiao-ops comment post --url "https://www.toutiao.com/article/7718406538502750761/" --content "沙发！"
+# 先 dry-run：只定位评论框+验证登录态/归属，不提交
+toutiao-ops comment post --article-id "7718406538502750761" --content "沙发！" --dry-run --headless
 ```
 
 ### 回复评论
@@ -36,6 +49,38 @@ toutiao-ops comment like --comment-id "评论ID或内容片段"
 | `--page` | 否 | `1` | 页码 |
 | `--with-replies` | 否 | false | 同时获取每条评论的子评论/回复（会逐条点击有回复的评论从右侧面板提取） |
 | `--headless` | 否 | false | 无头模式运行 |
+
+### comment post
+
+| 参数 | 必填 | 说明 |
+|------|------|------|
+| `--article-id` | 与 `--url` 二选一 | 自己作品 ID（推荐；经作品列表匹配 item_id/group_id 拿精确前台链接与状态。只查作品管理页当前加载列表，更早作品可能不在其中，此时加 `--type` 兜底或改用 `--url`） |
+| `--url` | 与 `--article-id` 二选一 | 作品前台 URL，须 toutiao.com 域名；meta.json 有 userId 且详情页作者 ID 可提取时核验归属，不一致拒绝，无法核验回执 `ownership_verified=false` |
+| `--content` | 是 | 评论内容，必填非空，保守上限 500 字（平台上限无确据、未实测） |
+| `--type` | 否 | `article` / `video` / `weitoutiao`，仅 `--article-id` 列表未找到时兜底拼 URL（`/article/`、`/video/`、`/w/`） |
+| `--dry-run` | 否 | 走到定位评论框+验证登录态/归属即停，不提交；回执 `dry_run=true`、`submitted=false` |
+| `--headless` | 否 | 无头模式运行（风控/滑块时去掉，手动过验证） |
+
+回执示例（已核验；`commentId` 拿不到时显式 `null`，永不编造）：
+
+```json
+{
+  "success": true,
+  "action": "comment_post",
+  "articleId": "7718406538502750761",
+  "url": "https://www.toutiao.com/video/7718406538502750761/",
+  "type": "video",
+  "commentId": null,
+  "comment_verified": true,
+  "verification": { "method": "dom", "reason": null },
+  "ownership_verified": true,
+  "dry_run": false,
+  "submitted": true,
+  "message": "一级评论已发表并核验通过"
+}
+```
+
+核验双重：优先发评接口拦截（业务成功字段 + comment_id/id_str），DOM 回退（输入框清空且评论列表首条含刚发文本）。两者都无证据时 `comment_verified=false`、`success=false` 并提示勿重复提交以免重复评论，请到作品页人工确认。风控/滑块/未登录/定位失败时报错附截图路径（账号 screenshots 目录）。
 
 ### comment reply
 
@@ -126,3 +171,4 @@ toutiao-ops comment like --comment-id "评论ID或内容片段"
 - 点赞为切换操作：已赞状态下再次点赞会取消赞
 - `--with-replies` 会增加耗时，因为需要逐条点击有回复的评论
 - 子评论数据需要点击评论后才会加载，API 中不包含子评论详情
+- `comment post` 只对已发布公开作品有效；审核中/草稿/未通过/仅我可见会被拦截。选择器与接口字段未实测，联调路径：`--dry-run` 分别跑图文/微头条/视频 → 核对回执 `input_selector` 与截图 → 各真实提交一条并核对 `comment_verified` → 回填选择器/字数上限

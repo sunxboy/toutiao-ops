@@ -1,5 +1,8 @@
-import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays } from './browser.js';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays, getAccountDir, getScreenshotDir } from './browser.js';
 import { ensureLoggedIn } from './auth-guard.js';
+import { buildContentUrl, commentBlockReason, resolveOwnContent, CONTENT_TYPES } from './content-manage.js';
 
 const COMMENT_PAGE = 'https://mp.toutiao.com/profile_v4/manage/comment/all';
 
@@ -330,4 +333,417 @@ async function extractCommentsFromDOM(page) {
     }
     return results;
   });
+}
+
+// ── comment post：一级自评/抢沙发（CLI v0.3.6）───────────────────────
+// 依据 2026-12-15 Gemini 分享建议，经仓库实况核对后实施：此前 comment
+// 命令组只有 list/reply/like，reply 依赖 selectComment() 先选中已有评论，
+// 无法在自己作品下发一级评论。post 独立于 publish（发布后有审核延迟，
+// 不强耦合自动自评）。走前台页面浏览器自动化，绝不用 browserFetch()
+// 伪造发评接口（a_bogus/_signature 签名与风控）。
+// ⚠️ 选择器与发评接口字段未经真实登录态联调验证（2026-12-15 新增时
+// 用户未提供 cookie，未真实发表任何评论）；首次使用先 --dry-run 分别
+// 跑图文/微头条/视频，核对评论框定位与回执，再真实提交。
+
+/**
+ * 评论字数保守上限。仓库与平台已知资料无确据，未经真实登录态验证；
+ * 取 500 字保守值前置拦截，联调确认平台上限后回填修正。
+ */
+export const MAX_COMMENT_LENGTH = 500;
+
+/** 一级评论输入框选择器（按优先级排序，覆盖图文/微头条/视频，未实测）。 */
+export const COMMENT_INPUT_SELECTORS = [
+  '.ttp-comment-wrapper textarea',
+  '[class*="comment"] textarea',
+  'textarea[placeholder*="评论"]',
+  '[class*="comment"] [contenteditable="true"]',
+  '[contenteditable="true"][data-placeholder*="评论"]',
+  '[contenteditable="true"]',
+];
+
+/** 评论提交按钮选择器（按优先级排序，未实测）；另有文本回退（评论/发布/发送）。 */
+export const COMMENT_SUBMIT_SELECTORS = [
+  '.ttp-comment-wrapper [class*="submit"]',
+  '[class*="comment"] [class*="submit"]',
+  '[class*="comment"] button[class*="primary"]',
+  '[class*="comment"] button',
+];
+
+const LOGIN_PROMPT_PATTERNS = ['登录后评论', '登录后发表', '请先登录', '登录后参与讨论'];
+const RISK_PROMPT_PATTERNS = ['滑块', '验证码', '安全验证', '操作频繁', '访问过于频繁', '请完成验证'];
+
+/** 页面文本是否含未登录提示（www 域可能掉登录态）。 */
+export function detectLoginPrompt(text) {
+  const s = String(text || '');
+  return LOGIN_PROMPT_PATTERNS.some((p) => s.includes(p));
+}
+
+/** 页面文本是否含风控/验证提示。 */
+export function detectRiskPrompt(text) {
+  const s = String(text || '');
+  return RISK_PROMPT_PATTERNS.some((p) => s.includes(p));
+}
+
+/**
+ * 校验 comment post 参数（纯函数）。
+ * --article-id 与 --url 二选一必填、互斥；--content 必填非空且
+ * ≤MAX_COMMENT_LENGTH；--type 仅 article-id 兜底拼 URL 时用。
+ */
+export function validateCommentPostOpts(opts = {}) {
+  const articleId = opts.articleId != null && String(opts.articleId).trim() !== ''
+    ? String(opts.articleId).trim() : null;
+  const url = opts.url != null && String(opts.url).trim() !== '' ? String(opts.url).trim() : null;
+  if (articleId && url) return { ok: false, reason: 'article_id_and_url_conflict' };
+  if (!articleId && !url) return { ok: false, reason: 'article_id_or_url_required' };
+
+  const content = typeof opts.content === 'string' ? opts.content : '';
+  if (!content.trim()) return { ok: false, reason: 'content_required' };
+  if ([...content].length > MAX_COMMENT_LENGTH) return { ok: false, reason: 'content_too_long' };
+
+  let type = opts.type != null && String(opts.type).trim() !== '' ? String(opts.type).trim() : null;
+  if (type && !CONTENT_TYPES.includes(type)) return { ok: false, reason: 'bad_type' };
+
+  let parsedId = articleId;
+  if (url) {
+    let u;
+    try { u = new URL(url); } catch { return { ok: false, reason: 'url_invalid' }; }
+    if (!/(^|\.)toutiao\.com$/.test(u.hostname)) return { ok: false, reason: 'url_not_toutiao' };
+    const m = u.pathname.match(/\/(article|video|w)\/(\d+)/);
+    if (m) {
+      parsedId = m[2];
+      if (!type) type = m[1] === 'w' ? 'weitoutiao' : m[1];
+    }
+  }
+  return { ok: true, articleId: parsedId, url, type, content };
+}
+
+/**
+ * 解析发评接口响应（纯函数，字段未经真实登录态验证，防御式多形状）。
+ * 业务成功（err_no/errno/code===0 或 message==='success'）才 ok；
+ * commentId 拿不到显式 null，永不编造。
+ */
+export function parseCommentPostResponse(json) {
+  if (!json || typeof json !== 'object') return { ok: false, commentId: null, reason: 'empty_response' };
+  const code = json.err_no ?? json.errno ?? json.code ?? json.status_code;
+  const message = String(json.message ?? json.msg ?? '');
+  const hasBusinessField = code !== undefined || message !== '';
+  if (!hasBusinessField) return { ok: false, commentId: null, reason: 'no_business_field' };
+  const ok = code === 0 || code === '0' || message === 'success';
+  if (!ok) {
+    return { ok: false, commentId: null, reason: `api_error code=${code ?? ''} message=${message}`.trim() };
+  }
+  const idRaw = json.data?.comment_id ?? json.data?.commentId ?? json.data?.id_str
+    ?? json.data?.comment?.id_str ?? json.data?.comment?.comment_id
+    ?? json.comment_id ?? json.id_str ?? null;
+  return { ok: true, commentId: idRaw == null || idRaw === '' ? null : String(idRaw), reason: null };
+}
+
+/** 归属核验：meta userId 与详情页作者 ID 一致才 verified；不一致 mismatch。 */
+export function compareOwnership(metaUserId, pageAuthorId) {
+  const a = metaUserId ? String(metaUserId) : '';
+  const b = pageAuthorId ? String(pageAuthorId) : '';
+  if (!a || !b) return { verified: false, mismatch: false };
+  return a === b ? { verified: true, mismatch: false } : { verified: false, mismatch: true };
+}
+
+/** DOM 核验：输入框已清空且评论列表首条含刚发文本才通过。 */
+export function evaluateDomVerification({ inputValue, firstCommentText, content } = {}) {
+  const cleared = !inputValue || String(inputValue).trim() === '';
+  const snippet = String(content || '').trim().slice(0, 20);
+  if (!cleared || !snippet) return false;
+  return String(firstCommentText || '').includes(snippet);
+}
+
+/**
+ * comment post 回执（诚实契约，沿用 v0.3.5 精神）：字段恒齐全；
+ * commentId 拿不到显式 null；comment_verified 只在 API/DOM 核验通过
+ * 时 true；dry-run 明确标注未提交。success 仅当已核验或 dry-run 定位成功。
+ */
+export function buildCommentPostReceipt({
+  articleId = null, url = null, type = null, commentId = null,
+  commentVerified = false, verificationMethod = 'none', verificationReason = null,
+  ownershipVerified = false, dryRun = false, submitted = false, extra = {},
+} = {}) {
+  const success = dryRun ? true : Boolean(commentVerified);
+  let message;
+  if (dryRun) message = 'dry-run：已定位评论框并验证登录态/归属，未提交评论';
+  else if (commentVerified) message = '一级评论已发表并核验通过';
+  else message = '评论已提交但未能核验（comment_verified=false）；不要重复提交以免重复评论，请到作品页人工确认';
+  return {
+    success,
+    action: 'comment_post',
+    articleId: articleId ?? null,
+    url: url ?? null,
+    type: type ?? null,
+    commentId: commentId ?? null,
+    comment_verified: Boolean(commentVerified),
+    verification: { method: verificationMethod, reason: verificationReason ?? null },
+    ownership_verified: Boolean(ownershipVerified),
+    dry_run: Boolean(dryRun),
+    submitted: Boolean(submitted),
+    message,
+    ...extra,
+  };
+}
+
+function readAccountUserId(account) {
+  try {
+    const metaPath = join(getAccountDir(account), 'meta.json');
+    if (!existsSync(metaPath)) return '';
+    const meta = JSON.parse(readFileSync(metaPath, 'utf-8'));
+    return meta.userId ? String(meta.userId) : '';
+  } catch { return ''; }
+}
+
+async function screenshotForError(page, account, tag) {
+  try {
+    const dir = getScreenshotDir(account);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `comment-post-${tag}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
+    await page.screenshot({ path: file });
+    return file;
+  } catch { return null; }
+}
+
+async function findCommentInput(page) {
+  for (const selector of COMMENT_INPUT_SELECTORS) {
+    const els = await page.$$(selector).catch(() => []);
+    for (const el of els) {
+      if (await el.isVisible().catch(() => false)) return { el, selector };
+    }
+  }
+  return null;
+}
+
+async function findSubmitButton(page) {
+  for (const selector of COMMENT_SUBMIT_SELECTORS) {
+    const els = await page.$$(selector).catch(() => []);
+    for (const el of els) {
+      if (!await el.isVisible().catch(() => false)) continue;
+      const text = (await el.evaluate((n) => n.innerText || n.textContent || '').catch(() => '')).trim();
+      if (/^(评论|发布|发送)$/.test(text) || selector.includes('submit')) {
+        const disabled = await el.evaluate(
+          (n) => n.disabled === true || n.getAttribute('aria-disabled') === 'true'
+            || /(^|\s)(disabled|is-disabled)(\s|$)/.test(n.className || ''),
+        ).catch(() => false);
+        return { el, selector, text, disabled };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 在自己已发布作品下发一级评论（自评/抢沙发）。
+ * --article-id（推荐）：经自己作品列表解析精确前台 URL 与状态，
+ *   审核中/草稿/未通过/仅我可见快速失败；列表找不到时可用 --type 兜底拼 URL。
+ * --url：校验 toutiao.com 域名；meta.json 有 userId 且详情页作者 ID
+ *   可提取时核验归属，不一致拒绝；无法核验如实 ownership_verified=false。
+ * --dry-run：走到定位评论框+验证登录态/归属即停，不提交。
+ * 双重核验：优先发评接口拦截，DOM 回退（输入框清空+首条含刚发文本）。
+ */
+export async function postComment(opts = {}) {
+  const v = validateCommentPostOpts(opts);
+  if (!v.ok) {
+    const hints = {
+      article_id_and_url_conflict: '--article-id 与 --url 只能二选一',
+      article_id_or_url_required: '必须提供 --article-id（推荐）或 --url 之一',
+      content_required: '--content 必填且不能为空',
+      content_too_long: `--content 超过保守上限 ${MAX_COMMENT_LENGTH} 字（平台上限未经真实登录态验证）`,
+      bad_type: '--type 只能是 article|video|weitoutiao',
+      url_invalid: '--url 不是合法 URL',
+      url_not_toutiao: '--url 必须是 toutiao.com 域名',
+    };
+    throw new Error(`comment post 参数不合法（${v.reason}）：${hints[v.reason] || ''}`);
+  }
+  const dryRun = Boolean(opts.dryRun);
+  const content = v.content.replace(/\\n/g, '\n');
+
+  const { context, page } = await launchBrowser(opts);
+  try {
+    await ensureLoggedIn(page);
+
+    let targetUrl = v.url;
+    let type = v.type;
+    let ownershipVerified = false;
+    let ownStatus = null;
+
+    if (!targetUrl) {
+      const own = await resolveOwnContent(page, v.articleId);
+      if (own) {
+        ownStatus = own.status;
+        const blocked = commentBlockReason(own);
+        if (blocked) throw new Error(`不能对该作品发一级评论：${blocked}（articleId=${v.articleId}）`);
+        type = type || (own.type !== 'unknown' ? own.type : null);
+        targetUrl = own.url || buildContentUrl(type, v.articleId);
+        ownershipVerified = true; // 来自自己作品列表
+        if (!targetUrl) {
+          throw new Error(`作品 ${v.articleId} 在自己列表中但无法确定前台 URL（type=${own.type}），请用 --url 直接指定`);
+        }
+      } else if (type) {
+        targetUrl = buildContentUrl(type, v.articleId);
+        // 列表未找到、靠 --type 兜底拼 URL：归属未核验，如实标注
+      } else {
+        throw new Error(`未在自己作品列表（当前加载页）找到 ${v.articleId}；请确认 ID，或加 --type <article|video|weitoutiao> 兜底拼 URL，或改用 --url`);
+      }
+    }
+
+    // 导航前注册发评接口拦截（只监听页面自身发出的请求，不伪造接口）
+    const postResponses = [];
+    page.on('response', async (response) => {
+      try {
+        const req = response.request();
+        if (req.method() !== 'POST' || !response.url().includes('comment')) return;
+        const ct = response.headers()['content-type'] || '';
+        if (!ct.includes('json')) return;
+        postResponses.push(await response.json());
+      } catch {}
+    });
+
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForStable(page);
+    await sleep(1500, 2500);
+    await dismissOverlays(page);
+
+    const bodyText = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+    if (detectRiskPrompt(bodyText)) {
+      const shot = await screenshotForError(page, opts.account, 'risk');
+      throw new Error(`页面出现风控/验证提示，已停止${shot ? `，截图：${shot}` : ''}；请去掉 --headless 手动过验证后重试`);
+    }
+    if (detectLoginPrompt(bodyText)) {
+      const shot = await screenshotForError(page, opts.account, 'login');
+      throw new Error(`前台页面未登录（www 域登录态可能已掉）${shot ? `，截图：${shot}` : ''}；请先 toutiao-ops auth check / auth login 后重试`);
+    }
+
+    // --url 路径归属核验（article-id 路径已由自己作品列表核验）
+    if (v.url) {
+      const metaUserId = readAccountUserId(opts.account);
+      const pageAuthorId = await page.evaluate(() => {
+        const sels = [
+          '[class*="author"] a[href*="/c/user/"]', '[class*="author"] a[href*="/user/"]',
+          '.article-meta a[href*="/c/user/"]', '[class*="user-info"] a[href*="/c/user/"]',
+        ];
+        for (const sel of sels) {
+          const a = document.querySelector(sel);
+          const m = (a?.getAttribute('href') || '').match(/user\/(\d+)/);
+          if (m) return m[1];
+        }
+        return '';
+      }).catch(() => '');
+      const own = compareOwnership(metaUserId, pageAuthorId);
+      if (own.mismatch) {
+        throw new Error(`详情页作者 ID 与当前账号 userId 不一致，拒绝评论（防误评他人作品）：${targetUrl}`);
+      }
+      ownershipVerified = own.verified;
+    }
+
+    // 滚动触发评论区懒加载
+    await page.evaluate(async () => {
+      const commentEl = document.querySelector('[class*="comment"]');
+      if (commentEl) commentEl.scrollIntoView({ block: 'center' });
+      else window.scrollTo(0, document.body.scrollHeight);
+    }).catch(() => {});
+    await sleep(1000, 1800);
+    await dismissOverlays(page);
+
+    let found = await findCommentInput(page);
+    if (!found) {
+      // 折叠态评论框：先点「写评论/说点什么」占位再找输入框
+      const clicked = await page.evaluate(() => {
+        const els = document.querySelectorAll('[class*="comment"] *, div, span');
+        for (const el of els) {
+          const t = (el.textContent || '').trim();
+          if (/^(写下你的评论|说点什么|写评论|发表评论)/.test(t) && el.children.length === 0) {
+            el.click();
+            return true;
+          }
+        }
+        return false;
+      }).catch(() => false);
+      if (clicked) {
+        await sleep(800, 1200);
+        found = await findCommentInput(page);
+      }
+    }
+    if (!found) {
+      const shot = await screenshotForError(page, opts.account, 'no-input');
+      throw new Error(`未定位到一级评论输入框（选择器未经真实登录态联调验证）${shot ? `，截图：${shot}` : ''}；请去掉 --headless 人工确认评论区形态后回填选择器`);
+    }
+
+    if (dryRun) {
+      return buildCommentPostReceipt({
+        articleId: v.articleId, url: targetUrl, type,
+        commentId: null, commentVerified: false, verificationMethod: 'none',
+        verificationReason: 'dry_run_not_submitted',
+        ownershipVerified, dryRun: true, submitted: false,
+        extra: { input_selector: found.selector, own_status: ownStatus },
+      });
+    }
+
+    // 中文输入：聚焦后 insertText 整段插入，避免逐字 type 丢字
+    await found.el.click();
+    await sleep(300, 500);
+    await page.keyboard.insertText(content);
+    await sleep(500, 800);
+
+    const submit = await findSubmitButton(page);
+    if (!submit) {
+      const shot = await screenshotForError(page, opts.account, 'no-submit');
+      throw new Error(`未定位到评论发布按钮（选择器未经真实登录态联调验证），未提交${shot ? `，截图：${shot}` : ''}`);
+    }
+    if (submit.disabled) {
+      const shot = await screenshotForError(page, opts.account, 'submit-disabled');
+      throw new Error(`评论发布按钮仍为 disabled（内容可能未被页面接受），未提交${shot ? `，截图：${shot}` : ''}`);
+    }
+
+    await submit.el.click();
+    // 等发评接口响应（最多约 8 秒）
+    let apiResult = null;
+    for (let i = 0; i < 16 && !apiResult; i++) {
+      await sleep(500, 500);
+      for (const json of postResponses) {
+        const parsed = parseCommentPostResponse(json);
+        if (parsed.ok || parsed.reason?.startsWith('api_error')) { apiResult = parsed; break; }
+      }
+    }
+    if (apiResult && !apiResult.ok) {
+      const shot = await screenshotForError(page, opts.account, 'api-error');
+      throw new Error(`发评接口返回失败（${apiResult.reason}）${shot ? `，截图：${shot}` : ''}；如为风控请去掉 --headless 手动过验证`);
+    }
+    if (apiResult?.ok) {
+      return buildCommentPostReceipt({
+        articleId: v.articleId, url: targetUrl, type,
+        commentId: apiResult.commentId, commentVerified: true,
+        verificationMethod: 'api', ownershipVerified,
+        dryRun: false, submitted: true,
+        extra: { own_status: ownStatus },
+      });
+    }
+
+    // DOM 回退核验：输入框清空 + 评论列表首条出现刚发文本
+    await sleep(1000, 1500);
+    const domState = await page.evaluate((selectors) => {
+      let inputValue = '';
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el) { inputValue = el.value ?? el.textContent ?? ''; break; }
+      }
+      const first = document.querySelector(
+        '[class*="comment-list"] [class*="comment-item"], [class*="comment"] [class*="item"]',
+      );
+      return { inputValue, firstCommentText: first?.innerText || '' };
+    }, COMMENT_INPUT_SELECTORS).catch(() => ({ inputValue: '', firstCommentText: '' }));
+    const domOk = evaluateDomVerification({ ...domState, content });
+    const shot = domOk ? null : await screenshotForError(page, opts.account, 'unverified');
+    return buildCommentPostReceipt({
+      articleId: v.articleId, url: targetUrl, type,
+      commentId: null, commentVerified: domOk,
+      verificationMethod: domOk ? 'dom' : 'none',
+      verificationReason: domOk ? null : 'no_api_or_dom_evidence',
+      ownershipVerified, dryRun: false, submitted: true,
+      extra: { own_status: ownStatus, ...(shot ? { screenshot: shot } : {}) },
+    });
+  } finally {
+    await closeBrowser(context);
+  }
 }

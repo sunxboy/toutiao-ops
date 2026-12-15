@@ -6,7 +6,7 @@ import { publishArticle } from './src/publish-article.js';
 import { publishVideo } from './src/publish-video.js';
 import { publishWeitoutiao } from './src/publish-weitoutiao.js';
 import { listContent } from './src/content-manage.js';
-import { listComments, replyComment, likeComment } from './src/comment-manage.js';
+import { listComments, replyComment, likeComment, postComment } from './src/comment-manage.js';
 import { getWorksAnalytics, getFansAnalytics, getIncomeAnalytics, getContentDetail } from './src/analytics.js';
 import { listInspiration } from './src/inspiration.js';
 import { listCollections, createCollection, addToCollection } from './src/collection-manage.js';
@@ -18,7 +18,7 @@ const program = new Command();
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('0.3.5')
+  .version('0.3.6')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──
@@ -189,6 +189,19 @@ comment
   .option('--headless', '无头模式运行')
   .action(async (opts) => {
     await run(replyComment, opts);
+  });
+
+comment
+  .command('post')
+  .description('在自己已发布作品下发一级评论（自评/抢沙发；选择器未经真实登录态联调验证，先 --dry-run）')
+  .option('--article-id <id>', '自己作品 ID（推荐：经作品列表解析前台 URL 与状态，与 --url 二选一）')
+  .option('--url <url>', '作品前台 URL（https://www.toutiao.com/article/<id>/ 等，与 --article-id 二选一）')
+  .requiredOption('--content <content>', '评论内容（必填非空，保守上限 500 字，平台上限未实测）')
+  .option('--type <type>', '类型: article / video / weitoutiao（仅 --article-id 列表未找到时兜底拼 URL）')
+  .option('--dry-run', '只定位评论框并验证登录态/归属，不提交')
+  .option('--headless', '无头模式运行')
+  .action(async (opts) => {
+    await run(postComment, opts);
   });
 
 comment
