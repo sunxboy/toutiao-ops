@@ -4,7 +4,7 @@
 
 查看评论使用浏览器内 API 拦截获取结构化数据，回复和点赞使用浏览器自动化操作（避免直接 POST 被风控）。
 
-`comment post`（CLI v0.3.6，2026-12-15 新增）在自己**已发布公开**作品下发一级评论（自评/抢沙发）：走前台作品页浏览器自动化，绝不伪造发评接口。它与 `publish` 三命令不耦合——发布后有审核延迟，自动自评会撞审核中/仅我可见，须等作品公开后单独执行。联调状态（2026-12-15 真实登录态 dry-run，未真实发表任何评论）：**视频页已 live 验证**——评论按钮 `.video-action-button.comment` 点开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`（占位「说点什么吧...」），提交 `button.submit-btn`（未填时 class 含 `disable`；`insertText` 整段插入后按钮仍 disable，补真实按键才解除，CLI 已处理），列表 `ul.comment-list`；试填后清空验证通过。`--article-id` 对仅我可见作品（作品接口 `reviewInfo.status=3`，即使 `itemStatus=20`）快速失败实测通过。图文/微头条页与发评接口字段仍未验证，首次使用先 `--dry-run`。
+`comment post`（CLI v0.3.6，2026-12-15 新增）在自己**已发布公开**作品下发一级评论（自评/抢沙发）：走前台作品页浏览器自动化，绝不伪造发评接口。它与 `publish` 三命令不耦合——发布后有审核延迟，自动自评会撞审核中/仅我可见，须等作品公开后单独执行。联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环）：**视频页已 live 验证**——评论按钮 `.video-action-button.comment` 点开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`（占位「说点什么吧...」），提交 `button.submit-btn`（未填时 class 含 `disable`；`insertText` 整段插入后按钮仍 disable，补真实按键才解除，CLI 已处理），列表 `ul.comment-list`；试填后清空验证通过。`--article-id` 对仅我可见作品（作品接口 `reviewInfo.status=3`，即使 `itemStatus=20`）快速失败实测通过。真发实测评论发表成功；旧核验误报已在 v0.3.7 修复（DOM 扫描全部条目+去空白、拦截文本解析）。`comment delete`（v0.3.7 新增）同日实测删净并刷新核验。图文/微头条页与发评接口字段仍未验证，首次使用先 `--dry-run`。
 
 评论管理页为左右分栏布局：左侧评论列表，点击后右侧展示评论详情、回复输入框和子评论列表。
 
@@ -26,6 +26,15 @@ toutiao-ops comment post --url "https://www.toutiao.com/article/7718406538502750
 # 先 dry-run：只定位评论框+验证登录态/归属，不提交
 toutiao-ops comment post --article-id "7718406538502750761" --content "沙发！" --dry-run --headless
 ```
+
+### 删除自己的一级评论（v0.3.7 新增，视频页已实测）
+
+```bash
+toutiao-ops comment delete --url "https://www.toutiao.com/video/7719421508191388189/" --content "唯一标记" [--dry-run] [--headless]
+# 或 --comment-id "<id>"（与 --content 二选一互斥）
+```
+
+只删作者为自己且唯一命中的一条（多条命中/作者不一致/作者未知拒绝，未删任何评论）；走评论区「删除」入口+确认弹窗（实测文案「确定删除此评论？」按钮「确认」）；回执 `deleted` 只在删除后刷新页面复查标记消失时 `true`，`commentId` 拿不到显式 `null`。删除端点实测 `/browser/2/comment/v1/delete_comment/`（仅监听页面自身请求，不伪造接口）。
 
 ### 回复评论
 

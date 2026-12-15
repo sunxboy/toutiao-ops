@@ -1,5 +1,30 @@
 # Changelog
 
+## CLI 0.3.7 / SKILL 1.3.7 — 2026-12-16
+
+真发测试评论闭环（用户指定仅我可见视频 7719421508191388189，
+随机内容带唯一标记，发表核验后删除；npm test 92 → 108 全绿，
+先写失败测试 `test/comment-delete.test.js` 再实现）：
+
+1. **comment post 真实提交实测**：评论实际发表成功（前台截图
+   可见、评论数 1），但回执误报 `comment_verified=false`
+   （`no_api_or_dom_evidence`）：发评接口拦截未捕获响应，DOM
+   回退只看「首条」选择器命中抽屉头部。修复：DOM 核验扫描
+   评论区全部条目文本并去空白比较（innerText 折行）；接口
+   拦截改读响应文本自行 JSON.parse（删除端点实测
+   `/browser/2/comment/v1/delete_comment/`，其响应未被 json
+   content-type 过滤捕获）；未核验回执新增 POST 路径诊断
+   （仅 pathname）。发评接口响应字段/commentId 本次仍未
+   捕获，回执 `commentId` 如实 `null`。
+2. **新子命令 `comment delete`**：`--url` 必填，
+   `--comment-id`/`--content` 片段二选一互斥，`--dry-run`/
+   `--headless`。以「删除」入口为锚点提取候选条目，作者为
+   自己且唯一命中才删（多条/作者不一致/作者未知拒绝）；
+   确认弹窗实测「确定删除此评论？」+「确认」按钮（只点可见
+   确认/确定，绝不误点评论区「删除」字样）；`deleted` 只在
+   删除后刷新页面复查标记消失时 true。实测删净（刷新后
+   「暂无评论」）。
+
 ## CLI 0.3.6 / SKILL 1.3.6 — 2026-12-15
 
 依据 2026-12-15 Gemini 分享建议（share.gemini.google/OYhiVX2lH4KE），

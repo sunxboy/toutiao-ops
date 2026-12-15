@@ -258,3 +258,11 @@ toutiao-ops comment post --url "https://www.toutiao.com/article/7718406538502750
 - 只对已发布公开作品发评；审核中/草稿/未通过/仅我可见快速失败。与 publish 不耦合（审核延迟，公开后单独执行）。
 - `--content` 必填非空、保守上限 500 字（平台上限未实测）。回执 `commentId` 拿不到显式 `null`，`comment_verified` 只认发评接口拦截或 DOM 回退核验，未核验 `success=false` 勿重复提交；dry-run 回执 `submitted=false`。
 - 联调（2026-12-15 dry-run，未真实发表）：视频页已实测（评论按钮开抽屉、contenteditable 输入框、submit-btn disable 解除、仅我可见拦截）；图文/微头条与发评接口字段未验证，首次先 `--dry-run`，风控时去掉 `--headless` 手动过验证（报错附截图路径）。
+
+### 删除一级自评 comment delete（CLI v0.3.7，视频页已实测）
+
+```bash
+toutiao-ops comment delete --url "https://www.toutiao.com/video/7719421508191388189/" --content "唯一标记" [--dry-run] [--headless]
+```
+
+- `--comment-id` 与 `--content` 片段二选一；只删作者为自己且唯一命中的一条，删后刷新复查标记消失才 `deleted=true`。

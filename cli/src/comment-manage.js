@@ -466,12 +466,20 @@ export function compareOwnership(metaUserId, pageAuthorId) {
   return a === b ? { verified: true, mismatch: false } : { verified: false, mismatch: true };
 }
 
-/** DOM 核验：输入框已清空且评论列表首条含刚发文本才通过。 */
-export function evaluateDomVerification({ inputValue, firstCommentText, content } = {}) {
+/**
+ * DOM 核验：输入框已清空且评论区含刚发文本才通过。
+ * 2026-12-16 真发回归：只看「首条」选择器命中了评论抽屉头部等
+ * 非评论元素，评论实际已发表却误报未核验。故扫描评论区全部条目
+ * 文本（commentListText），首条文本仅作兼容回退。
+ */
+export function evaluateDomVerification({ inputValue, firstCommentText, commentListText, content } = {}) {
   const cleared = !inputValue || String(inputValue).trim() === '';
-  const snippet = String(content || '').trim().slice(0, 20);
+  // 评论区 innerText 会按版面折行插入换行，比较前去全部空白
+  const normalize = (s) => String(s || '').replace(/\s+/g, '');
+  const snippet = normalize(content).slice(0, 20);
   if (!cleared || !snippet) return false;
-  return String(firstCommentText || '').includes(snippet);
+  const haystack = normalize(`${commentListText || ''}\n${firstCommentText || ''}`);
+  return haystack.includes(snippet);
 }
 
 /**
@@ -622,15 +630,27 @@ export async function postComment(opts = {}) {
       }
     }
 
-    // 导航前注册发评接口拦截（只监听页面自身发出的请求，不伪造接口）
+    // 导航前注册发评接口拦截（只监听页面自身发出的请求，不伪造接口）。
+    // 2026-12-16 真发：评论实际发表成功但未捕获到含 comment 的 POST
+    // JSON 响应，端点形态未明。故同时记录提交后所有 POST 的路径名
+    // （仅 pathname，不含查询串/凭据）作诊断，供回执排查。
     const postResponses = [];
+    const postPathsSeen = [];
+    let submitClickedAt = 0;
     page.on('response', async (response) => {
       try {
         const req = response.request();
-        if (req.method() !== 'POST' || !response.url().includes('comment')) return;
-        const ct = response.headers()['content-type'] || '';
-        if (!ct.includes('json')) return;
-        postResponses.push(await response.json());
+        if (req.method() !== 'POST') return;
+        let pathname = '';
+        try { pathname = new URL(response.url()).pathname; } catch {}
+        if (submitClickedAt && pathname && postPathsSeen.length < 20) {
+          postPathsSeen.push(pathname);
+        }
+        if (!response.url().includes('comment')) return;
+        // 实测 delete 端点 /browser/2/comment/v1/delete_comment/ 响应
+        // 未被 json content-type 过滤捕获；改读文本自行 JSON.parse
+        const text = await response.text().catch(() => '');
+        try { postResponses.push({ pathname, json: JSON.parse(text) }); } catch {}
       } catch {}
     });
 
@@ -769,14 +789,20 @@ export async function postComment(opts = {}) {
       throw new Error(`评论发布按钮仍为 disabled（内容可能未被页面接受），未提交${shot ? `，截图：${shot}` : ''}`);
     }
 
+    submitClickedAt = Date.now();
     await submit.el.click();
     // 等发评接口响应（最多约 8 秒）
     let apiResult = null;
+    let apiPath = null;
     for (let i = 0; i < 16 && !apiResult; i++) {
       await sleep(500, 500);
-      for (const json of postResponses) {
+      for (const { pathname, json } of postResponses) {
         const parsed = parseCommentPostResponse(json);
-        if (parsed.ok || parsed.reason?.startsWith('api_error')) { apiResult = parsed; break; }
+        if (parsed.ok || parsed.reason?.startsWith('api_error')) {
+          apiResult = parsed;
+          apiPath = pathname;
+          break;
+        }
       }
     }
     if (apiResult && !apiResult.ok) {
@@ -789,11 +815,12 @@ export async function postComment(opts = {}) {
         commentId: apiResult.commentId, commentVerified: true,
         verificationMethod: 'api', ownershipVerified,
         dryRun: false, submitted: true,
-        extra: { own_status: ownStatus, ownership_method: ownershipMethod },
+        extra: { own_status: ownStatus, ownership_method: ownershipMethod, api_path: apiPath },
       });
     }
 
-    // DOM 回退核验：输入框清空 + 评论列表首条出现刚发文本
+    // DOM 回退核验：输入框清空 + 评论区全部条目中出现刚发文本
+    // （2026-12-16 真发回归：只看首条会命中抽屉头部误报未核验）
     await sleep(1000, 1500);
     const domState = await page.evaluate((selectors) => {
       let inputValue = '';
@@ -801,11 +828,14 @@ export async function postComment(opts = {}) {
         const el = document.querySelector(sel);
         if (el) { inputValue = el.value ?? el.textContent ?? ''; break; }
       }
-      const first = document.querySelector(
-        '[class*="comment-list"] [class*="comment-item"], [class*="comment"] [class*="item"]',
-      );
-      return { inputValue, firstCommentText: first?.innerText || '' };
-    }, COMMENT_INPUT_SELECTORS).catch(() => ({ inputValue: '', firstCommentText: '' }));
+      const wrapper = document.querySelector('.ttp-comment-wrapper');
+      const list = document.querySelector('ul.comment-list, [class*="comment-list"]');
+      return {
+        inputValue,
+        firstCommentText: list?.firstElementChild?.innerText || '',
+        commentListText: list?.innerText || wrapper?.innerText || '',
+      };
+    }, COMMENT_INPUT_SELECTORS).catch(() => ({ inputValue: '', firstCommentText: '', commentListText: '' }));
     const domOk = evaluateDomVerification({ ...domState, content });
     const shot = domOk ? null : await screenshotForError(page, opts.account, 'unverified');
     return buildCommentPostReceipt({
@@ -814,7 +844,384 @@ export async function postComment(opts = {}) {
       verificationMethod: domOk ? 'dom' : 'none',
       verificationReason: domOk ? null : 'no_api_or_dom_evidence',
       ownershipVerified, dryRun: false, submitted: true,
-      extra: { own_status: ownStatus, ownership_method: ownershipMethod, ...(shot ? { screenshot: shot } : {}) },
+      extra: {
+        own_status: ownStatus, ownership_method: ownershipMethod,
+        api_responses_seen: postResponses.length,
+        api_response_fields: postResponses.map(({ json }) => Object.keys(json || {})),
+        post_paths_seen: postPathsSeen,
+        ...(shot ? { screenshot: shot } : {}),
+      },
+    });
+  } finally {
+    await closeBrowser(context);
+  }
+}
+
+// ── comment delete：一级自评删除（CLI v0.3.7）──────────────────────
+// post 的对称清理能力（2026-12-16 真发测试评论闭环时补齐）：走前台
+// 评论区该评论的「删除」入口 + 确认弹窗，只删作者为自己且文本含
+// 指定片段（或 commentId 一致）的唯一一条；多条命中/作者不一致拒绝。
+// deleted 只在删除后标记文本消失（刷新后复查）时 true，绝不假报。
+
+/**
+ * 校验 comment delete 参数（纯函数）。
+ * --url 必填且须 toutiao.com；--comment-id 与 --content 二选一互斥。
+ */
+export function validateCommentDeleteOpts(opts = {}) {
+  const url = opts.url != null && String(opts.url).trim() !== '' ? String(opts.url).trim() : null;
+  if (!url) return { ok: false, reason: 'url_required' };
+  let u;
+  try { u = new URL(url); } catch { return { ok: false, reason: 'url_invalid' }; }
+  if (!/(^|\.)toutiao\.com$/.test(u.hostname)) return { ok: false, reason: 'url_not_toutiao' };
+
+  const commentId = opts.commentId != null && String(opts.commentId).trim() !== ''
+    ? String(opts.commentId).trim() : null;
+  const content = opts.content != null && String(opts.content).trim() !== ''
+    ? String(opts.content).trim() : null;
+  if (commentId && content) return { ok: false, reason: 'comment_id_and_content_conflict' };
+  if (!commentId && !content) return { ok: false, reason: 'comment_id_or_content_required' };
+
+  let articleId = null;
+  let type = null;
+  const m = u.pathname.match(/\/(article|video|w)\/(\d+)/);
+  if (m) {
+    articleId = m[2];
+    type = m[1] === 'w' ? 'weitoutiao' : m[1];
+  }
+  return { ok: true, url, articleId, type, commentId, content };
+}
+
+/**
+ * 在评论候选中匹配唯一可删目标（纯函数，防误删）。
+ * candidates: [{ text, author, id }]；片段命中（或 id 一致）且作者
+ * 与 selfName 一致才可删；多条命中/作者不一致/作者未知均拒绝。
+ */
+export function matchDeleteCandidate(candidates = [], { commentId = null, content = null, selfName = '' } = {}) {
+  const hits = [];
+  candidates.forEach((c, index) => {
+    const byId = commentId && c.id && String(c.id) === String(commentId);
+    const byContent = content && String(c.text || '').includes(content);
+    if (byId || byContent) hits.push({ ...c, index });
+  });
+  if (hits.length === 0) return { ok: false, reason: 'not_found' };
+  if (hits.length > 1) return { ok: false, reason: 'multiple_matches', count: hits.length };
+  const hit = hits[0];
+  if (selfName) {
+    if (!hit.author) return { ok: false, reason: 'author_unverified', index: hit.index };
+    if (hit.author !== selfName) return { ok: false, reason: 'author_mismatch', index: hit.index };
+  }
+  return { ok: true, index: hit.index, candidate: hit };
+}
+
+/**
+ * comment delete 回执（诚实契约）：deleted 只在删除后标记消失核验
+ * 通过时 true；dry-run 明确标注未删除。success 仅当已删或 dry-run 定位成功。
+ */
+export function buildCommentDeleteReceipt({
+  articleId = null, url = null, type = null, commentId = null, content = null,
+  deleted = false, dryRun = false, verificationMethod = 'none',
+  verificationReason = null, extra = {},
+} = {}) {
+  const success = dryRun ? true : Boolean(deleted);
+  let message;
+  if (dryRun) message = 'dry-run：已定位目标评论，未删除';
+  else if (deleted) message = '评论已删除并核验标记消失';
+  else message = '评论未能确认删除（deleted=false），请到作品页人工确认';
+  return {
+    success,
+    action: 'comment_delete',
+    articleId: articleId ?? null,
+    url: url ?? null,
+    type: type ?? null,
+    commentId: commentId ?? null,
+    content: content ?? null,
+    deleted: Boolean(deleted),
+    verification: { method: verificationMethod, reason: verificationReason ?? null },
+    dry_run: Boolean(dryRun),
+    message,
+    ...extra,
+  };
+}
+
+/**
+ * 从前台评论区提取可删候选：以「删除」入口为锚点向上找评论条目
+ * 容器（条目文本含作者/内容/时间/删除）。作者取条目首行文本。
+ * 返回 [{ text, author, id, hasDelete }]，顺序与页面一致；
+ * 点击删除时按同序 index 重新定位，避免元素句柄失效。
+ */
+async function extractDeleteCandidates(page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('.ttp-comment-wrapper') || document;
+    const deleteEls = [...root.querySelectorAll('span, a, button, div')]
+      .filter((el) => el.children.length === 0 && (el.textContent || '').trim() === '删除');
+    const candidates = [];
+    const seen = new Set();
+    for (const del of deleteEls) {
+      // 向上找单条评论容器：直到 LI/条目 class，或父级会吞入
+      // 多条评论（多个「删除」）/评论输入框为止（2026-12-16 实测：
+      // 只找含「回复」的最近祖先会停在页脚行，拿不到作者与正文）
+      let item = del;
+      for (let depth = 0; depth < 10 && item.parentElement; depth++) {
+        const parent = item.parentElement;
+        if (parent === root || parent.tagName === 'UL') break;
+        const parentText = parent.innerText || '';
+        if (parentText.includes('说点什么')) break;
+        const parentDeletes = [...parent.querySelectorAll('span, a, button, div')]
+          .filter((el) => el.children.length === 0 && (el.textContent || '').trim() === '删除');
+        if (parentDeletes.length > 1) break;
+        item = parent;
+        if (item.tagName === 'LI' || /comment-item|commentItem/.test(item.className || '')) break;
+      }
+      const text = (item.innerText || '').trim();
+      if (!text || seen.has(item)) continue;
+      seen.add(item);
+      // 首行可能是「昵称 赞」（同行右侧点赞），取首个词元为昵称
+      const author = (text.split('\n').map((s) => s.trim()).filter(Boolean)[0] || '')
+        .split(/\s+/)[0] || '';
+      const idAttr = item.getAttribute('data-comment-id') || item.getAttribute('data-id')
+        || item.querySelector('[data-comment-id]')?.getAttribute('data-comment-id') || null;
+      candidates.push({ text, author, id: idAttr, hasDelete: true });
+    }
+    return candidates;
+  }).catch(() => []);
+}
+
+async function clickDeleteAtIndex(page, index) {
+  return page.evaluate((idx) => {
+    const root = document.querySelector('.ttp-comment-wrapper') || document;
+    const deleteEls = [...root.querySelectorAll('span, a, button, div')]
+      .filter((el) => el.children.length === 0 && (el.textContent || '').trim() === '删除');
+    // 与 extractDeleteCandidates 同序去重（同一条目容器只计一次）
+    const items = [];
+    const seen = new Set();
+    for (const del of deleteEls) {
+      let item = del;
+      for (let depth = 0; depth < 10 && item.parentElement; depth++) {
+        const parent = item.parentElement;
+        if (parent === root || parent.tagName === 'UL') break;
+        const parentText = parent.innerText || '';
+        if (parentText.includes('说点什么')) break;
+        const parentDeletes = [...parent.querySelectorAll('span, a, button, div')]
+          .filter((el) => el.children.length === 0 && (el.textContent || '').trim() === '删除');
+        if (parentDeletes.length > 1) break;
+        item = parent;
+        if (item.tagName === 'LI' || /comment-item|commentItem/.test(item.className || '')) break;
+      }
+      if (seen.has(item)) continue;
+      seen.add(item);
+      items.push(del);
+    }
+    const target = items[idx];
+    if (!target) return false;
+    target.scrollIntoView({ block: 'center' });
+    target.click();
+    return true;
+  }, index).catch(() => false);
+}
+
+async function clickConfirmDialog(page) {
+  // 删除确认弹窗（2026-12-16 实测）：「确定删除此评论？」+ 取消/确认。
+  // 只点可见的 确认/确定 按钮；绝不点「删除」字样（会误匹配评论区
+  // 自身的删除入口，弹窗未出现时就假报已确认）。
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const clicked = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('button')]
+        .filter((el) => {
+          const t = (el.textContent || '').trim();
+          if (t !== '确认' && t !== '确定') return false;
+          const r = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return r.width > 0 && r.height > 0
+            && style.display !== 'none' && style.visibility !== 'hidden';
+        });
+      // 优先弹窗语境（含删除提示文案的祖先）内的按钮
+      const inDialog = btns.find((btn) => {
+        let node = btn;
+        for (let depth = 0; depth < 6 && node.parentElement; depth++) {
+          node = node.parentElement;
+          if (/删除此评论|确定删除|确认删除/.test(node.innerText || '')) return true;
+        }
+        return false;
+      });
+      const target = inDialog || btns[0];
+      if (!target) return null;
+      target.click();
+      return (target.textContent || '').trim();
+    }).catch(() => null);
+    if (clicked) return clicked;
+    await sleep(500, 700);
+  }
+  return null;
+}
+
+async function openCommentDrawer(page) {
+  await page.evaluate(async () => {
+    const commentEl = document.querySelector('[class*="comment"]');
+    if (commentEl) commentEl.scrollIntoView({ block: 'center' });
+    else window.scrollTo(0, document.body.scrollHeight);
+  }).catch(() => {});
+  await sleep(1000, 1800);
+  await dismissOverlays(page);
+  if (await findCommentInput(page)) return true;
+  for (const sel of COMMENT_OPEN_SELECTORS) {
+    const btn = await page.$(sel).catch(() => null);
+    if (btn && await btn.isVisible().catch(() => false)) {
+      await btn.click().catch(() => {});
+      await sleep(1500, 2500);
+      if (await findCommentInput(page)) return true;
+    }
+  }
+  return Boolean(await findCommentInput(page));
+}
+
+/**
+ * 删除自己在作品前台页的一条一级评论。
+ * --url 必填；--comment-id 与 --content 片段二选一；--dry-run 只定位不删。
+ * 删除前核对作者为自己且唯一命中；删除后刷新复查标记消失才 deleted=true。
+ */
+export async function deleteComment(opts = {}) {
+  const v = validateCommentDeleteOpts(opts);
+  if (!v.ok) {
+    const hints = {
+      url_required: '--url 必填（作品前台 URL）',
+      url_invalid: '--url 不是合法 URL',
+      url_not_toutiao: '--url 必须是 toutiao.com 域名',
+      comment_id_and_content_conflict: '--comment-id 与 --content 只能二选一',
+      comment_id_or_content_required: '必须提供 --comment-id 或 --content 片段之一',
+    };
+    throw new Error(`comment delete 参数不合法（${v.reason}）：${hints[v.reason] || ''}`);
+  }
+  const dryRun = Boolean(opts.dryRun);
+  const meta = readAccountMeta(opts.account);
+
+  const { context, page } = await launchBrowser(opts);
+  try {
+    await ensureLoggedIn(page);
+
+    const deleteResponses = [];
+    const postPathsSeen = [];
+    let deleteClickedAt = 0;
+    page.on('response', async (response) => {
+      try {
+        const req = response.request();
+        if (req.method() !== 'POST') return;
+        let pathname = '';
+        try { pathname = new URL(response.url()).pathname; } catch {}
+        if (deleteClickedAt && pathname && postPathsSeen.length < 20) {
+          postPathsSeen.push(pathname);
+        }
+        if (!response.url().includes('comment')) return;
+        const text = await response.text().catch(() => '');
+        try { deleteResponses.push({ pathname, json: JSON.parse(text) }); } catch {}
+      } catch {}
+    });
+
+    await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForStable(page);
+    await sleep(1500, 2500);
+    await dismissOverlays(page);
+
+    const bodyText = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+    if (detectRiskPrompt(bodyText)) {
+      const shot = await screenshotForError(page, opts.account, 'delete-risk');
+      throw new Error(`页面出现风控/验证提示，已停止${shot ? `，截图：${shot}` : ''}；请去掉 --headless 手动过验证后重试`);
+    }
+    if (detectLoginPrompt(bodyText)) {
+      const shot = await screenshotForError(page, opts.account, 'delete-login');
+      throw new Error(`前台页面未登录（www 域登录态可能已掉）${shot ? `，截图：${shot}` : ''}；请先 toutiao-ops auth check / auth login 后重试`);
+    }
+
+    await openCommentDrawer(page);
+    await sleep(1000, 1800);
+
+    const candidates = await extractDeleteCandidates(page);
+    const match = matchDeleteCandidate(candidates, {
+      commentId: v.commentId, content: v.content, selfName: meta.username,
+    });
+    if (!match.ok) {
+      const shot = await screenshotForError(page, opts.account, 'delete-not-found');
+      throw new Error(
+        `未定位到可安全删除的目标评论（${match.reason}，候选 ${candidates.length} 条）`
+        + `${shot ? `，截图：${shot}` : ''}；未删除任何评论`,
+      );
+    }
+    const marker = v.content || match.candidate.text.slice(0, 30);
+    const beforeShot = await screenshotForError(page, opts.account, 'delete-before');
+
+    if (dryRun) {
+      return buildCommentDeleteReceipt({
+        articleId: v.articleId, url: v.url, type: v.type,
+        commentId: v.commentId ?? match.candidate.id ?? null, content: v.content,
+        deleted: false, dryRun: true, verificationReason: 'dry_run_not_deleted',
+        extra: {
+          candidate_author: match.candidate.author,
+          candidate_text: match.candidate.text.slice(0, 200),
+          candidates_seen: candidates.length,
+          screenshot: beforeShot,
+        },
+      });
+    }
+
+    deleteClickedAt = Date.now();
+    const clicked = await clickDeleteAtIndex(page, match.index);
+    if (!clicked) {
+      throw new Error('目标评论的「删除」入口点击失败，未删除任何评论');
+    }
+    await sleep(1000, 1800);
+    const confirmLabel = await clickConfirmDialog(page);
+    await sleep(2000, 3000);
+
+    // 核验：当前页标记消失 + 刷新后重新打开评论区仍消失
+    const absentNow = await page.evaluate((m) => {
+      const root = document.querySelector('.ttp-comment-wrapper') || document.body;
+      return !(root?.innerText || '').includes(m);
+    }, marker).catch(() => false);
+
+    let absentAfterReload = false;
+    if (absentNow) {
+      await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      await waitForStable(page);
+      await sleep(1500, 2500);
+      await dismissOverlays(page);
+      await openCommentDrawer(page);
+      await sleep(1000, 1800);
+      absentAfterReload = await page.evaluate((m) => {
+        const root = document.querySelector('.ttp-comment-wrapper') || document.body;
+        return !(root?.innerText || '').includes(m);
+      }, marker).catch(() => false);
+    }
+    const afterShot = await screenshotForError(page, opts.account, 'delete-after');
+    const deleted = Boolean(absentNow && absentAfterReload);
+
+    let apiResult = null;
+    let apiPath = null;
+    for (const { pathname, json } of deleteResponses) {
+      const parsed = parseCommentPostResponse(json);
+      if (parsed.ok || parsed.reason?.startsWith('api_error')) {
+        apiResult = parsed;
+        apiPath = pathname;
+        break;
+      }
+    }
+
+    return buildCommentDeleteReceipt({
+      articleId: v.articleId, url: v.url, type: v.type,
+      commentId: v.commentId ?? match.candidate.id ?? null, content: v.content,
+      deleted, dryRun: false,
+      verificationMethod: deleted ? 'dom_absent_after_reload' : 'none',
+      verificationReason: deleted ? null : 'marker_still_present',
+      extra: {
+        candidate_author: match.candidate.author,
+        candidate_text: match.candidate.text.slice(0, 200),
+        confirm_label: confirmLabel,
+        api_ok: apiResult ? apiResult.ok : null,
+        api_path: apiPath,
+        api_responses_seen: deleteResponses.length,
+        api_response_fields: deleteResponses.map(({ json }) => Object.keys(json || {})),
+        post_paths_seen: postPathsSeen,
+        screenshot_before: beforeShot,
+        screenshot_after: afterShot,
+      },
     });
   } finally {
     await closeBrowser(context);

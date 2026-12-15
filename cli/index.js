@@ -6,7 +6,7 @@ import { publishArticle } from './src/publish-article.js';
 import { publishVideo } from './src/publish-video.js';
 import { publishWeitoutiao } from './src/publish-weitoutiao.js';
 import { listContent } from './src/content-manage.js';
-import { listComments, replyComment, likeComment, postComment } from './src/comment-manage.js';
+import { listComments, replyComment, likeComment, postComment, deleteComment } from './src/comment-manage.js';
 import { getWorksAnalytics, getFansAnalytics, getIncomeAnalytics, getContentDetail } from './src/analytics.js';
 import { listInspiration } from './src/inspiration.js';
 import { listCollections, createCollection, addToCollection } from './src/collection-manage.js';
@@ -18,7 +18,7 @@ const program = new Command();
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('0.3.6')
+  .version('0.3.7')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──
@@ -202,6 +202,18 @@ comment
   .option('--headless', '无头模式运行')
   .action(async (opts) => {
     await run(postComment, opts);
+  });
+
+comment
+  .command('delete')
+  .description('删除自己在作品前台页的一条一级评论（作者核对+唯一命中才删，删后刷新复查标记消失）')
+  .requiredOption('--url <url>', '作品前台 URL（https://www.toutiao.com/video/<id>/ 等）')
+  .option('--comment-id <id>', '评论 ID（与 --content 二选一）')
+  .option('--content <content>', '评论内容片段/唯一标记（与 --comment-id 二选一）')
+  .option('--dry-run', '只定位目标评论，不删除')
+  .option('--headless', '无头模式运行')
+  .action(async (opts) => {
+    await run(deleteComment, opts);
   });
 
 comment

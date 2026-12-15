@@ -185,6 +185,11 @@ npx toutiao-ops auth list
 
 MIT
 
+## CLI v0.3.7（2026-12-16）
+
+- 新增 `comment delete` 删除自己的一级评论：`--url` 必填，`--comment-id`/`--content` 片段二选一，作者核对+唯一命中才删，确认弹窗后刷新复查标记消失才 `deleted=true`，`--dry-run` 只定位。
+- 修复 `comment post` 核验误报（2026-12-16 真发测试评论实测：评论发表成功但回执 `comment_verified=false`）：DOM 核验改扫描评论区全部条目+去空白比较；接口拦截改读响应文本解析 JSON，回执带 POST 路径诊断。真发→删除闭环视频页实测通过；发评接口字段/commentId 提取与图文/微头条仍未验证。npm test 92 → 108 全绿（先写失败测试）。
+
 ## CLI v0.3.6（2026-12-15）
 
 - 新增 `comment post` 一级自评/抢沙发（Gemini 分享建议，经仓库实况核对实施）：`--article-id`（经自己作品列表解析前台 URL 与状态，审核中/草稿/未通过/仅我可见快速失败）或 `--url` 二选一互斥，`--type` 兜底拼 URL，`--dry-run` 只定位评论框不提交；回执 `commentId` 拿不到显式 `null`、`comment_verified` 只认 API/DOM 核验、归属无法核验如实 `ownership_verified=false`。与 publish 不耦合（审核延迟）。content list 回执增量新增 `normalized_items`。npm test 62 → 91 全绿（先写失败测试）。
