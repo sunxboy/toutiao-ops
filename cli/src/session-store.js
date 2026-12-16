@@ -205,7 +205,7 @@ export function hasLocalSession(opts = {}) {
  */
 export function classifyCheckError(err) {
   const msg = `${err?.name || ''} ${err?.message || err || ''}`;
-  if (/ERR_PROXY|ERR_TUNNEL|proxy/i.test(msg)) return 'proxy_error';
+  if (/ERR_PROXY|ERR_TUNNEL|proxy|代理/i.test(msg)) return 'proxy_error';
   if (/TimeoutError|timeout[^\n]*exceeded|timed out/i.test(msg)) return 'timeout';
   if (/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_NETWORK|ERR_INTERNET|ERR_ADDRESS|ERR_SSL|ERR_CERT|net::/i.test(msg)) return 'network_error';
   return 'unknown_error';

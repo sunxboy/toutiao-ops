@@ -1,5 +1,23 @@
 # Changelog
 
+## CLI 0.3.10 / SKILL 1.3.10 — 2026-12-16
+
+晋升#5 `proxy_bridge_not_listening`：代理桥 127.0.0.1:18080 写死无探测，
+未监听/假死表现为导航超时易误报登录失效。先写失败测试
+（`test/proxy-bridge.test.js` 8 项，注入假 dial）再实现，
+npm test 128 → 136 全绿：
+
+1. 新增 `cli/src/proxy-bridge.js`：启动浏览器前 TCP+CONNECT 探测，
+   区分 `not_listening`（连接被拒）与 `upstream_dead`（监听但 CONNECT
+   非 200/超时，假死）；失败抛 `PROXY_BRIDGE_DOWN`，报错明确指出代理桥
+   问题、重启路径（`~/workspace/dub-toutiao-chain-20261206/proxybridge.py`，
+   `TOUTIAO_OPS_PROXY_BRIDGE_SCRIPT` 可覆盖）与直连逃生口。
+2. `TOUTIAO_OPS_PROXY` 覆盖桥地址、`off` 直连不探测；自动重启默认关，
+   仅显式 `TOUTIAO_OPS_PROXY_AUTORESTART=1` 时启动桥脚本并复探一次，
+   永不静默杀已有进程。auth check 的代理错误分类同步识别中文「代理」。
+3. 真实探测验证：当前桥未监听时正确返回 `not_listening`。
+未验证：桥正常监听+上游通的 live CONNECT（本次桥未运行，未启动它做联调）。
+
 ## CLI 0.3.9 / SKILL 1.3.9 — 2026-12-16
 
 晋升#4 `toutiao_auth_check_timeout_no_session`：auth check 无本地会话

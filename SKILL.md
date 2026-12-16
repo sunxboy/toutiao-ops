@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.9
+version: 1.3.10
 icon: 📰
 metadata:
   clawdbot:
@@ -117,6 +117,7 @@ toutiao-ops auth list
 
 - 沙箱重置会清空 `~/.toutiao-ops`。`auth login` 成功后自动把会话目录（排除浏览器缓存/锁文件/截图）tar.gz 后 `openssl enc -aes-256-cbc -pbkdf2 -iter 200000` 加密到 `/workspace/work/hws/.secrets/toutiao-session.enc`（0600），密钥单独存 `/workspace/work/hws/.secrets/toutiao.key`（0600，首次自动生成），目录 0700 并自带 `*` 的 `.gitignore`。`TOUTIAO_OPS_SECRETS_DIR` / `TOUTIAO_OPS_DIR` 可覆盖路径。
 - `auth check`（v0.3.9 晋升#4）：先本地会话预检（browser-data 存在且非空）。无本地会话 → 不启动浏览器，有备份先恢复再检查一次，无备份/`--no-restore` 立即 `reason=no_local_session` 提示新 cookie；有本地会话但导航抛代理/网络/超时异常 → `reason=proxy_error|network_error|timeout` 分类返回、不做无谓恢复；确认未登录 `reason=session_invalid` 才备份恢复再检查，恢复失败或备份会话也过期才提示需要新 cookie。auth check 导航时限 45s（登录流程仍 120s）。
+- 代理桥探测（v0.3.10 晋升#5）：启动浏览器前探测本地 CONNECT 桥（默认 `127.0.0.1:18080`，`TOUTIAO_OPS_PROXY` 可覆盖、`off` 直连）：TCP+CONNECT 区分未监听 `not_listening` 与假死 `upstream_dead`（监听但上游不通），失败抛 `PROXY_BRIDGE_DOWN` 并给出重启路径（`proxybridge.py`），不误报登录失效、不静默杀进程；仅显式 `TOUTIAO_OPS_PROXY_AUTORESTART=1` 时自动启动桥脚本并复探一次。
 - `.secrets` 不进 git（仓库 `.gitignore` 排除 `.secrets/`、`*.enc`、`*.key`）、不上传 Drive、日志只打印路径与字节数，绝不打印会话或密钥内容。`auth forget` 用 shred 删除。
 - ✅ 多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。⚠️ collection create/add 与弹窗内新建合集仍未实测（选择器防御式编写，找不到入口抛明确错误）。
 - 🔐 加密备份同步边界：跨机/跨沙箱同步时只同步 `.enc` 加密备份文件本身，密钥 `toutiao.key` 必须走单独安全通道传递，绝不与 `.enc` 同包/同仓/同云盘目录（同处即等于明文会话）。

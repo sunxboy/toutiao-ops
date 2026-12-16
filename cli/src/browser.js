@@ -3,6 +3,7 @@ import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 import { homedir } from 'os';
 import { join } from 'path';
 import { mkdirSync } from 'fs';
+import { ensureProxyBridge, proxyBridgeUrl } from './proxy-bridge.js';
 
 chromium.use(StealthPlugin());
 
@@ -61,11 +62,15 @@ export async function launchBrowser(opts = {}) {
   // proxybridge.py) forwards with Basic auth and works. The egress proxy
   // MITMs TLS with the hatch-egress CA, which Chromium does not trust, so
   // ignoreHTTPSErrors is required on this VM.
-  const proxy = { server: 'http://127.0.0.1:18080' };
+  // 晋升#5：启动浏览器前探测代理桥（未监听/假死明确报错，不误报登录失效；
+  // TOUTIAO_OPS_PROXY=off 直连，AUTORESTART=1 显式自动启动桥脚本）。
+  const proxyUrl = proxyBridgeUrl();
+  await ensureProxyBridge({ url: proxyUrl });
+  const proxy = proxyUrl ? { server: proxyUrl } : undefined;
 
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless,
-    proxy,
+    ...(proxy ? { proxy } : {}),
     ignoreHTTPSErrors: true,
     viewport: DEFAULT_VIEWPORT,
     locale: 'zh-CN',
@@ -97,7 +102,7 @@ export async function launchBrowser(opts = {}) {
       if (req.method() !== 'GET') return route.continue().catch(() => {});
       try {
         const { stdout } = await execFileP('curl',
-          ['-s', '--max-time', '30', '-x', 'http://127.0.0.1:18080', '-D', '-', req.url()],
+          ['-s', '--max-time', '30', ...(proxyUrl ? ['-x', proxyUrl] : []), '-D', '-', req.url()],
           { maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' });
         // curl -D through a CONNECT proxy prints tunnel headers first.
         let buf = stdout;
