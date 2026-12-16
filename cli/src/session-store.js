@@ -186,33 +186,127 @@ const COOKIE_HINT = '需要新 cookie（auth login --cookies <Netscape Cookie �
 const NEED_COOKIE = `未登录，且无法从加密备份恢复：${COOKIE_HINT}`;
 
 /**
- * auth check：未登录时先尝试从备份恢复再检查。
- * deps 便于测试：{ check, restore, hasBackup }。opts.restore === false 关闭恢复。
+ * 本地会话预检（晋升#4）：账号 browser-data 目录存在且非空才算有本地会话。
+ * 无本地会话时 auth check 不应先启动浏览器导航等 120s 超时。
+ */
+export function hasLocalSession(opts = {}) {
+  const p = sessionPaths(opts);
+  const dir = join(p.sessionDir, 'accounts', opts.account || 'default', 'browser-data');
+  try {
+    return existsSync(dir) && readdirSync(dir).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * auth check 导航异常分类（晋升#4）：代理/网络/超时与会话失效分开，
+ * 避免把连接故障误报成未登录、或为连接故障做无谓的备份恢复。
+ */
+export function classifyCheckError(err) {
+  const msg = `${err?.name || ''} ${err?.message || err || ''}`;
+  if (/ERR_PROXY|ERR_TUNNEL|proxy/i.test(msg)) return 'proxy_error';
+  if (/TimeoutError|timeout[^\n]*exceeded|timed out/i.test(msg)) return 'timeout';
+  if (/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_NETWORK|ERR_INTERNET|ERR_ADDRESS|ERR_SSL|ERR_CERT|net::/i.test(msg)) return 'network_error';
+  return 'unknown_error';
+}
+
+const CHECK_ERROR_MESSAGES = {
+  proxy_error: '登录检查失败：本地代理连接失败（代理桥可能未监听或已假死），不是会话失效；先恢复代理桥再重试 auth check',
+  network_error: '登录检查失败：网络连接失败，不是会话失效；检查网络/代理后重试 auth check',
+  timeout: '登录检查超时：页面导航未在时限内完成，可能是网络或代理问题，不是已确认的会话失效；重试 auth check 或检查代理桥',
+  unknown_error: '登录检查失败：未知错误，无法确认登录状态',
+};
+
+function checkErrorResult(err, account) {
+  const reason = classifyCheckError(err);
+  return {
+    logged_in: false,
+    account: account || 'default',
+    reason,
+    error: String(err?.message || err).slice(0, 300),
+    message: CHECK_ERROR_MESSAGES[reason],
+  };
+}
+
+/**
+ * auth check（晋升#4 快速失败口径）：
+ * - 无本地会话：不启动浏览器；有备份先恢复再检查一次，无备份/--no-restore
+ *   立即返回 reason=no_local_session。
+ * - 有本地会话：检查抛代理/网络/超时异常 → 分类返回 reason，不恢复备份；
+ *   确认未登录（session_invalid）才尝试备份恢复再检查。
+ * deps 便于测试：{ check, restore, hasBackup, hasLocalSession }。
+ * opts.restore === false 关闭恢复。
  */
 export async function checkWithRestore(opts = {}, deps = {}) {
   const check = deps.check;
   const restore = deps.restore || ((o) => restoreSession(o));
   const backupExists = deps.hasBackup || ((o) => hasBackup(o));
-  const first = await check(opts);
+  const localSession = deps.hasLocalSession || ((o) => hasLocalSession(o));
+  const account = opts.account || 'default';
+
+  const runCheck = async () => {
+    try {
+      return await check(opts);
+    } catch (err) {
+      return checkErrorResult(err, account);
+    }
+  };
+  const isConnError = (r) => r && !r.logged_in && r.reason && r.reason !== 'session_invalid';
+
+  if (!localSession(opts)) {
+    if (opts.restore === false || !backupExists(opts)) {
+      return {
+        logged_in: false,
+        account,
+        reason: 'no_local_session',
+        restored_from_backup: false,
+        backup_available: opts.restore === false ? undefined : false,
+        message: `无本地登录会话：${COOKIE_HINT}`,
+      };
+    }
+    const r = restore(opts);
+    if (!r.ok) {
+      return {
+        logged_in: false, account, reason: 'no_local_session',
+        restored_from_backup: false, restore_error: r.error, message: NEED_COOKIE,
+      };
+    }
+    const after = await runCheck();
+    if (after.logged_in) {
+      return { ...after, restored_from_backup: true, message: '已从加密备份恢复登录态' };
+    }
+    if (isConnError(after)) return { ...after, restored_from_backup: true };
+    return {
+      ...after, reason: 'session_invalid', restored_from_backup: true,
+      message: `已从加密备份恢复，但备份里的会话也已失效（cookie 过期）：${COOKIE_HINT}`,
+    };
+  }
+
+  const first = await runCheck();
   if (first.logged_in) return { ...first, restored_from_backup: false };
+  if (isConnError(first)) return { ...first, restored_from_backup: false };
+  const invalid = { ...first, reason: first.reason || 'session_invalid' };
   if (opts.restore === false || !backupExists(opts)) {
     return {
-      ...first,
+      ...invalid,
       restored_from_backup: false,
       backup_available: opts.restore === false ? undefined : false,
-      message: opts.restore === false ? first.message : NEED_COOKIE,
+      message: opts.restore === false ? (first.message || NEED_COOKIE) : NEED_COOKIE,
     };
   }
   const r = restore(opts);
   if (!r.ok) {
-    return { ...first, restored_from_backup: false, restore_error: r.error, message: NEED_COOKIE };
+    return { ...invalid, restored_from_backup: false, restore_error: r.error, message: NEED_COOKIE };
   }
-  const second = await check(opts);
+  const second = await runCheck();
   if (second.logged_in) {
     return { ...second, restored_from_backup: true, message: '已从加密备份恢复登录态' };
   }
+  if (isConnError(second)) return { ...second, restored_from_backup: true };
   return {
     ...second,
+    reason: 'session_invalid',
     restored_from_backup: true,
     message: `已从加密备份恢复，但备份里的会话也已失效（cookie 过期）：${COOKIE_HINT}`,
   };

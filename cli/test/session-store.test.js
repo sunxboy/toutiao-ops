@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   sessionPaths, backupSession, restoreSession, forgetBackup, hasBackup, checkWithRestore,
+  hasLocalSession, classifyCheckError,
 } from '../src/session-store.js';
 
 const MARKER = 'fake-sessionid-PLAINTEXT-MARKER-123';
@@ -103,14 +104,15 @@ describe('backup / restore / forget', () => {
 
 describe('checkWithRestore', () => {
   const opts = { sessionDir: '/x', secretsDir: '/y' };
+  const withSession = (deps) => ({ hasLocalSession: () => true, ...deps });
 
   it('已登录 → 不恢复', async () => {
     let restored = 0;
-    const r = await checkWithRestore(opts, {
+    const r = await checkWithRestore(opts, withSession({
       check: async () => ({ logged_in: true }),
       restore: () => { restored++; return { ok: true }; },
       hasBackup: () => true,
-    });
+    }));
     assert.equal(r.logged_in, true);
     assert.equal(restored, 0);
     assert.equal(r.restored_from_backup, false);
@@ -118,29 +120,29 @@ describe('checkWithRestore', () => {
 
   it('未登录 + 有备份 → 恢复后再检查', async () => {
     const results = [{ logged_in: false }, { logged_in: true, username: 'u' }];
-    const r = await checkWithRestore(opts, {
+    const r = await checkWithRestore(opts, withSession({
       check: async () => results.shift(),
       restore: () => ({ ok: true }),
       hasBackup: () => true,
-    });
+    }));
     assert.equal(r.logged_in, true);
     assert.equal(r.restored_from_backup, true);
   });
 
   it('恢复失败或恢复后仍未登录 → 提示需要新 cookie', async () => {
-    const r1 = await checkWithRestore(opts, {
+    const r1 = await checkWithRestore(opts, withSession({
       check: async () => ({ logged_in: false }),
       restore: () => ({ ok: false, error: 'bad decrypt' }),
       hasBackup: () => true,
-    });
+    }));
     assert.equal(r1.logged_in, false);
     assert.match(r1.message, /新 cookie/i);
     assert.equal(r1.restore_error, 'bad decrypt');
-    const r2 = await checkWithRestore(opts, {
+    const r2 = await checkWithRestore(opts, withSession({
       check: async () => ({ logged_in: false }),
       restore: () => ({ ok: true }),
       hasBackup: () => true,
-    });
+    }));
     assert.equal(r2.logged_in, false);
     assert.equal(r2.restored_from_backup, true);
     assert.match(r2.message, /新 cookie/i);
@@ -153,11 +155,101 @@ describe('checkWithRestore', () => {
       restore: () => { restored++; return { ok: true }; },
       hasBackup: () => false,
     };
-    const r = await checkWithRestore(opts, deps);
+    const r = await checkWithRestore(opts, withSession(deps));
     assert.equal(r.logged_in, false);
     assert.equal(restored, 0);
-    await checkWithRestore({ ...opts, restore: false }, { ...deps, hasBackup: () => true });
+    await checkWithRestore({ ...opts, restore: false }, withSession({ ...deps, hasBackup: () => true }));
     assert.equal(restored, 0);
+  });
+});
+
+describe('auth check 快速失败与错误分类（晋升#4）', () => {
+  const opts = { sessionDir: '/x', secretsDir: '/y' };
+
+  it('hasLocalSession：browser-data 存在且非空才算有本地会话', () => {
+    const { root, opts: o } = setup();
+    assert.equal(hasLocalSession(o), true);
+    assert.equal(hasLocalSession({ ...o, account: 'nope' }), false);
+    rmSync(join(o.sessionDir, 'accounts', 'default', 'browser-data'), { recursive: true, force: true });
+    mkdirSync(join(o.sessionDir, 'accounts', 'default', 'browser-data'), { recursive: true });
+    assert.equal(hasLocalSession(o), false);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('无本地会话 + 无备份 → 不启动浏览器检查，立即返回 no_local_session', async () => {
+    let checks = 0;
+    const r = await checkWithRestore(opts, {
+      check: async () => { checks++; return { logged_in: false }; },
+      restore: () => ({ ok: true }),
+      hasBackup: () => false,
+      hasLocalSession: () => false,
+    });
+    assert.equal(checks, 0);
+    assert.equal(r.logged_in, false);
+    assert.equal(r.reason, 'no_local_session');
+    assert.equal(r.backup_available, false);
+    assert.match(r.message, /新 cookie/i);
+  });
+
+  it('无本地会话 + 有备份 → 先恢复再只检查一次', async () => {
+    const order = [];
+    const r = await checkWithRestore(opts, {
+      check: async () => { order.push('check'); return { logged_in: true, username: 'u' }; },
+      restore: () => { order.push('restore'); return { ok: true }; },
+      hasBackup: () => true,
+      hasLocalSession: () => false,
+    });
+    assert.deepEqual(order, ['restore', 'check']);
+    assert.equal(r.logged_in, true);
+    assert.equal(r.restored_from_backup, true);
+  });
+
+  it('无本地会话 + --no-restore → 快速失败不恢复不检查', async () => {
+    let checks = 0; let restored = 0;
+    const r = await checkWithRestore({ ...opts, restore: false }, {
+      check: async () => { checks++; return { logged_in: false }; },
+      restore: () => { restored++; return { ok: true }; },
+      hasBackup: () => true,
+      hasLocalSession: () => false,
+    });
+    assert.equal(checks, 0);
+    assert.equal(restored, 0);
+    assert.equal(r.reason, 'no_local_session');
+  });
+
+  it('检查抛网络/代理错误 → 分类返回，不误报会话失效、不做无谓恢复', async () => {
+    let restored = 0;
+    const r = await checkWithRestore(opts, {
+      check: async () => { throw new Error('page.goto: net::ERR_PROXY_CONNECTION_FAILED at https://mp.toutiao.com/'); },
+      restore: () => { restored++; return { ok: true }; },
+      hasBackup: () => true,
+      hasLocalSession: () => true,
+    });
+    assert.equal(r.logged_in, false);
+    assert.equal(r.reason, 'proxy_error');
+    assert.equal(restored, 0);
+    assert.match(r.message, /代理/);
+  });
+
+  it('classifyCheckError 区分 proxy / network / timeout / unknown', () => {
+    assert.equal(classifyCheckError(new Error('net::ERR_PROXY_CONNECTION_FAILED')), 'proxy_error');
+    assert.equal(classifyCheckError(new Error('net::ERR_TUNNEL_CONNECTION_FAILED')), 'proxy_error');
+    assert.equal(classifyCheckError(new Error('net::ERR_NAME_NOT_RESOLVED')), 'network_error');
+    assert.equal(classifyCheckError(new Error('net::ERR_CONNECTION_RESET')), 'network_error');
+    const t = new Error('page.goto: Timeout 45000ms exceeded'); t.name = 'TimeoutError';
+    assert.equal(classifyCheckError(t), 'timeout');
+    assert.equal(classifyCheckError(new Error('something else')), 'unknown_error');
+  });
+
+  it('有本地会话但未登录 → reason=session_invalid', async () => {
+    const r = await checkWithRestore(opts, {
+      check: async () => ({ logged_in: false }),
+      restore: () => ({ ok: true }),
+      hasBackup: () => false,
+      hasLocalSession: () => true,
+    });
+    assert.equal(r.logged_in, false);
+    assert.equal(r.reason, 'session_invalid');
   });
 });
 

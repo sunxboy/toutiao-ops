@@ -57,7 +57,9 @@ toutiao-ops [--account <name>] auth check
 输出示例（未登录）：
 
 ```json
-{ "logged_in": false, "account": "default", "message": "未登录，且无法从加密备份恢复：需要新 cookie（auth login --cookies <Netscape Cookie 文件>）或扫码 auth login", "restored_from_backup": false, "backup_available": false }
+{ "logged_in": false, "account": "default", "reason": "no_local_session", "message": "无本地登录会话：需要新 cookie（auth login --cookies <Netscape Cookie 文件>）或扫码 auth login", "restored_from_backup": false, "backup_available": false }
+
+`reason` 口径（CLI v0.3.9）：`no_local_session` 无本地会话（未启动浏览器，有备份会先恢复再检查）；`session_invalid` 有会话但已失效；`proxy_error`/`network_error`/`timeout` 连接类失败，不是会话失效，先修代理/网络再重试，不要急着换 cookie。
 ```
 
 CLI ≥0.3.4：未登录且存在加密备份时，先恢复再检查。恢复成功且会话有效 → `logged_in: true, restored_from_backup: true`；恢复失败 → 带 `restore_error`；恢复后会话也过期 → `restored_from_backup: true` 但 `logged_in: false`，提示需要新 cookie。`--no-restore` 关闭自动恢复。

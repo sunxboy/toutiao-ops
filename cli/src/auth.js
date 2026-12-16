@@ -12,8 +12,8 @@ const ACCOUNTS_BASE = join(process.env.TOUTIAO_OPS_DIR || join(homedir(), '.tout
 /**
  * 导航到头条号首页并等待所有重定向完成。
  */
-async function navigateAndSettle(page) {
-  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: 120000 });
+async function navigateAndSettle(page, gotoTimeoutMs = 120000) {
+  await page.goto(MP_HOME, { waitUntil: 'domcontentloaded', timeout: gotoTimeoutMs });
 
   try {
     await page.waitForURL((url) => {
@@ -50,11 +50,13 @@ function accountLabel(opts) {
 export async function checkLogin(opts = {}) {
   const { context, page } = await launchBrowser(opts);
   try {
-    await navigateAndSettle(page);
+    // 晋升#4：auth check 导航时限收紧到 45s（登录流程仍 120s），
+    // 异常由 checkWithRestore 分类为 proxy/network/timeout，不在此吞掉。
+    await navigateAndSettle(page, opts.checkTimeoutMs || 45000);
     const url = page.url();
 
     if (isOnLoginPage(url)) {
-      return { logged_in: false, account: accountLabel(opts), message: '未登录，请执行 auth login 扫码登录，或使用 auth login --cookies <Cookie 文件> 导入登录态' };
+      return { logged_in: false, account: accountLabel(opts), reason: 'session_invalid', message: '未登录，请执行 auth login 扫码登录，或使用 auth login --cookies <Cookie 文件> 导入登录态' };
     }
 
     if (isOnDashboard(url)) {
@@ -68,7 +70,7 @@ export async function checkLogin(opts = {}) {
       return { logged_in: true, account: accountLabel(opts), ...userInfo };
     }
 
-    return { logged_in: false, account: accountLabel(opts), message: '未登录，请执行 auth login 扫码登录，或使用 auth login --cookies <Cookie 文件> 导入登录态' };
+    return { logged_in: false, account: accountLabel(opts), reason: 'session_invalid', message: '未登录，请执行 auth login 扫码登录，或使用 auth login --cookies <Cookie 文件> 导入登录态' };
   } finally {
     await closeBrowser(context);
   }

@@ -1,5 +1,23 @@
 # Changelog
 
+## CLI 0.3.9 / SKILL 1.3.9 — 2026-12-16
+
+晋升#4 `toutiao_auth_check_timeout_no_session`：auth check 无本地会话
+时先启动浏览器导航等 120s 超时、加密备份恢复只在首次未登录后触发、
+超时异常无分类。先写失败测试（session-store 新增 7 项）再实现，
+npm test 121 → 128 全绿：
+
+1. **本地会话预检快速失败**：`hasLocalSession` 查账号 browser-data
+   存在且非空。无本地会话不启动浏览器：有加密备份先恢复再检查一次，
+   无备份/`--no-restore` 立即回 `reason=no_local_session` 并提示新 cookie。
+2. **错误分类**：`classifyCheckError` 区分 `proxy_error`（ERR_PROXY/
+   ERR_TUNNEL）/`network_error`/`timeout`/`unknown_error`；连接类失败
+   分类返回、不误报会话失效、不做无谓备份恢复。确认未登录回
+   `reason=session_invalid` 才走备份恢复。
+3. auth check 导航时限 120s → 45s（登录流程仍 120s）；
+   `cli/index.js` 版本号 0.3.7 与 package.json 0.3.8 不一致一并对齐 0.3.9。
+未验证：无真实登录联调（无 cookie），分类与预检为单测口径。
+
 ## CLI 0.3.8 / SKILL 1.3.8 — 2026-12-16
 
 Gemini 复查（share.gemini.google/aGMXbwzy4EXP）三点收口，
