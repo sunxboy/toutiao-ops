@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.10
+version: 1.3.11
 icon: 📰
 metadata:
   clawdbot:
@@ -106,10 +106,11 @@ toutiao-ops auth list
 - `comment delete --url "..." --content "<片段/唯一标记>"`（或 `--comment-id` 二选一，`--dry-run` 只定位）：只删作者为自己且唯一命中的一条，多条命中/作者不一致拒绝；走评论区「删除」+确认弹窗「确定删除此评论？确认」，`deleted` 只在删除后刷新复查标记消失时 true。
 - 联调状态（2026-12-15 dry-run + 2026-12-16 真发测试评论→删除闭环，视频页）：**视频页已验证**——点 `.video-action-button.comment` 打开 `.ttp-comment-wrapper` 抽屉，输入框 `div.comment-textarea[contenteditable=true]`，提交 `button.submit-btn`（未填 class 含 disable；insertText 后须补真实按键才解除，CLI 已处理），试填后清空、`submit_enabled_after_fill=true`；`--article-id` 对仅我可见作品（reviewInfo.status=3）快速失败实测通过。真发实测：评论实际发表成功但旧核验误报未核验（API 拦截未捕获、DOM 只看首条命中抽屉头部），v0.3.7 已修 DOM 扫描评论区全部条目+去空白比较、拦截改读响应文本解析 JSON 并在回执带 POST 路径诊断；删除端点实测 `/browser/2/comment/v1/delete_comment/`，删后刷新「暂无评论」核验通过。发评接口响应字段/commentId 提取仍未实测捕获（回执 commentId 如实 null，视频页下次真发可补）。支持范围（2026-12-16 用户定）：仅支持视频作品、纯文字评论（不支持图片/表情包等富媒体）；图文/微头条作品暂不支持（非待实测，待用户决定再开），入口快速失败。v0.3.8 收紧响应监听窗口：post 只捕获点击提交后的 POST、delete 只捕获点击删除至确认完成之间的 POST，页面加载/刷新阶段的 comment POST 不混入核验判断。风控/滑块时截图存账号 screenshots 目录，去掉 `--headless` 手动过验证。详见 `references/comment-manage.md`。
 
-## 多话题与合集（CLI v0.3.5，2026-12-13 实测 / 0.3.4 草稿箱核验 / 0.3.5 草稿回执契约）
+## 多话题、作品声明与去合集（CLI v0.3.11 发布流程定稿 2026-12-20；多话题 2026-12-13 实测）
 
 - 视频多话题：`--topic A --topic B`、`--topic "A,B"`、`--topics "A,B,C"` 可混用，去重后逐个填写（精确 `#话题` 联想点击，Enter 回退，Escape 关下拉）。结果回执 `topics_requested / topics_applied / topics_skipped`：applied 只认 DOM 证据（下拉关闭后页面仍显示 `#话题`），达到页面提示的平台上限即停，其余如实进 skipped 并带原因。
-- 合集：`publish video --collection <name>` 只选已有合集，选不到抛错（不静默跳过）；`--create-collection-if-missing` 在选择弹窗内尝试新建。回执 `collection:{name,bound}`，bound 只在页面核验选中后为 true。`collection list|create|add` 为独立管理命令。
+- 作品声明（v0.3.11）：默认且仅勾「AI生成」，绝不默认带「取自站外」；`--declaration` 显式指定时校验枚举与来源类互斥（取自站外/引用站内/自行拍摄/AI生成 不可并存），非法在开浏览器前抛错。设置时先读 DOM 实勾状态：已勾不点（防点掉）、平台预勾的非请求项点掉，复读后回执 `declarations_requested/applied/extra_checked/verified`，applied/verified 只认实勾核验，读不到状态如实 verified=false。登录态实勾核验未实测（无 cookie），选择器覆盖原生 checkbox/aria-checked/arco checked class。
+- 去合集（v0.3.11）：长片整片直传头条（不按 450MB 切分，切分仅 Drive 存档），`publish video` 不再接受 `--collection`/`--create-collection-if-missing`（传入抛错）；回执 `collection:{name:null,bound:false}` 恒定保留兼容。`collection list|create|add` 独立命令保留但 deprecated，发布流不调用。
 - ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集——发布时 bound=true 也不保证入集，必须以 `collection list` 核数为准，不得假报已入集。
 - ⚠️ 存草稿平台不返回 `draft_id`（5 条任务复现）。CLI ≥0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图。**v0.3.5 回执契约**：`draft_id` 恒为 `null`（显式字段，永不编造、永不拿条目 ID 冒充），列表里取到的条目 ID 以 `draft_item_id` 呈现；回执字段 `draft_id/draft_item_id/draft_verified/draft_screenshot/draft_box_url/draft_verification` 恒齐全，下游 `publish_result` 可原样抄录。草稿路径 `draft_verified` 恒 boolean（核验失败/异常为 false，不得据此进已核验状态，更不等于已发布），非草稿路径为 `null`（不适用）；`draft_verification` 证据字段恒齐全（title_match/duration_match/expected_duration/matched/same_title_count/list_count/reason，缺失如实 null/false）。图文/微头条草稿未做草稿箱核验，`draft_verified:false` + reason `draft_box_not_verified`。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
 

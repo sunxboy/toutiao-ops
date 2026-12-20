@@ -1,7 +1,7 @@
 import { launchBrowser, closeBrowser, sleep, waitForStable, dismissOverlays } from './browser.js';
 import { ensureLoggedIn } from './auth-guard.js';
 import { collectTopics, topicCapFromText, topicRemainingFromText, TOPIC_INPUT_SELECTOR, summarizeTopicResults } from './topics.js';
-import { validateCollectionName } from './collection-manage.js';
+import { resolveDeclarations, planDeclarationClicks, summarizeDeclarations, assertNoCollectionInPublishFlow, DECLARATION_LABELS } from './declarations.js';
 import { verifyDraftInList, probeVideoDurationS, buildDraftReceipt } from './draft-verify.js';
 
 const UPLOAD_URL = 'https://mp.toutiao.com/profile_v4/xigua/upload-video';
@@ -11,6 +11,9 @@ const UPLOAD_URL = 'https://mp.toutiao.com/profile_v4/xigua/upload-video';
  * 流程：上传视频 -> 等待上传完成 -> 填写基本信息 -> 高级设置 -> 发布/存草稿。
  */
 export async function publishVideo(opts) {
+  // v0.3.11 定稿：去合集 + 声明默认只勾 AI生成；参数错误在开浏览器前拦截
+  assertNoCollectionInPublishFlow(opts);
+  const requestedDeclarations = resolveDeclarations(opts.declaration);
   const { context, page } = await launchBrowser(opts);
   try {
     await ensureLoggedIn(page);
@@ -131,90 +134,25 @@ export async function publishVideo(opts) {
     // ═══════════════════════════════════
     // 高级设置
     // ═══════════════════════════════════
-    let collectionBound = false;
-    const needAdvanced = opts.collection || opts.declaration || (opts.visibility && opts.visibility !== 'public');
-    if (needAdvanced) {
-      await expandAdvancedSettings(page);
+    // 整片直传（长片不拆分、不绑合集）；高级设置恒展开以设置作品声明
+    await expandAdvancedSettings(page);
 
-      // ── 合集 ──
-      // LOCAL PATCH 2026-12-12: --collection only selects an EXISTING
-      // collection (creation is a separate flow requiring published
-      // videos). The old try/catch swallowed every failure, so a missing
-      // collection silently published without one. Fail loudly instead
-      // and verify the collection name shows as selected before publish.
-      if (opts.collection) {
-        const v = validateCollectionName(opts.collection);
-        if (!v.ok) throw new Error(`合集名不合法（${v.reason}）：须为 1-20 字`);
-        const addBtn = page.locator('text=选择合集').first();
-        await addBtn.scrollIntoViewIfNeeded().catch(() => {});
-        await addBtn.click({ timeout: 10000 });
-        await sleep(800, 1200);
-        let item = page.locator(`text=${opts.collection}`).first();
-        let itemVisible = await item.isVisible({ timeout: 8000 }).catch(() => false);
-        if (!itemVisible && opts.createCollectionIfMissing) {
-          // --create-collection-if-missing：在选择弹窗内尝试新建（未实测，
-          // 防御式；找不到新建入口/输入框即抛错，不假报已创建）
-          const createBtn = page.locator('text=新建合集').first();
-          const altBtn = page.locator('text=创建合集').first();
-          if (await createBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-            await createBtn.click({ timeout: 10000 });
-          } else if (await altBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-            await altBtn.click({ timeout: 10000 });
-          } else {
-            throw new Error(`合集不存在且弹窗内无新建入口: ${opts.collection}（先用 collection create 建集）`);
-          }
-          await sleep(1000, 1500);
-          const nameInput = page.locator('input[placeholder*="合集"]').first();
-          if (!(await nameInput.isVisible({ timeout: 8000 }).catch(() => false))) {
-            throw new Error('新建合集后未找到合集名输入框（选择器未实测）');
-          }
-          await nameInput.click({ force: true });
-          await page.keyboard.type(opts.collection, { delay: 50 + Math.random() * 80 });
-          const createConfirm = page.locator('button:has-text("确定"), button:has-text("创建")').last();
-          await createConfirm.click({ timeout: 10000 });
-          await sleep(1500, 2500);
-          item = page.locator(`text=${opts.collection}`).first();
-          itemVisible = await item.isVisible({ timeout: 8000 }).catch(() => false);
-          console.error(JSON.stringify({ step: 'collection_created_in_dialog', collection: opts.collection, visible: itemVisible }));
-        }
-        if (!itemVisible) {
-          throw new Error(`合集不存在或不可选: ${opts.collection}（--collection 只选已有合集，需先创建，或加 --create-collection-if-missing）`);
-        }
-        await item.click({ timeout: 5000 });
-        await sleep(300, 600);
-        const confirmBtn = page.locator('button:has-text("确定")').first();
-        await confirmBtn.click({ timeout: 3000 }).catch(() => {});
-        await sleep(800, 1200);
-        const selected = await page.evaluate(
-          (name) => document.body.innerText.includes(name), opts.collection);
-        if (!selected) {
-          throw new Error(`合集选择后未在页面确认选中: ${opts.collection}`);
-        }
-        // bound 只在核验通过后置 true；注意取自站外视频 CanAddToAlbum=false，
-        // 发布后仍可能被平台剥离，须以 collection list 核数为准。
-        collectionBound = true;
-        console.error(JSON.stringify({ step: 'collection_selected', collection: opts.collection }));
-      }
-      await sleep(300, 500);
+    // ── 作品声明：默认只勾「AI生成」，DOM 实勾核验进回执 ──
+    const declarationSummary = await setDeclarations(page, requestedDeclarations);
+    console.error(JSON.stringify({ step: 'declarations', ...declarationSummary }));
+    await sleep(300, 500);
 
-      // ── 作品声明 ──
-      if (opts.declaration) {
-        await setDeclarations(page, opts.declaration);
+    // ── 谁可以看 ──
+    if (opts.visibility && opts.visibility !== 'public') {
+      const labelMap = { fans: '粉丝可见', private: '仅我可见' };
+      const label = labelMap[opts.visibility];
+      if (label) {
+        const radio = page.locator(`text=${label}`).first();
+        await radio.scrollIntoViewIfNeeded().catch(() => {});
+        await radio.click({ timeout: 5000 }).catch(() => {});
       }
-      await sleep(300, 500);
-
-      // ── 谁可以看 ──
-      if (opts.visibility && opts.visibility !== 'public') {
-        const labelMap = { fans: '粉丝可见', private: '仅我可见' };
-        const label = labelMap[opts.visibility];
-        if (label) {
-          const radio = page.locator(`text=${label}`).first();
-          await radio.scrollIntoViewIfNeeded().catch(() => {});
-          await radio.click({ timeout: 5000 }).catch(() => {});
-        }
-      }
-      await sleep(300, 500);
     }
+    await sleep(300, 500);
 
     // ═══════════════════════════════════
     // 发布 / 存草稿
@@ -294,7 +232,9 @@ export async function publishVideo(opts) {
       title: opts.title,
       url: page.url(),
       ...topicSummary,
-      collection: { name: opts.collection || null, bound: collectionBound },
+      ...declarationSummary,
+      // 去合集后恒为 null/false，保留字段兼容旧回执消费者
+      collection: { name: null, bound: false },
       ...draft,
     };
   } finally {
@@ -361,27 +301,53 @@ async function expandAdvancedSettings(page) {
   }
 }
 
-async function setDeclarations(page, declarationStr) {
-  const declarations = declarationStr.split(',').map(d => d.trim()).filter(Boolean);
-  const labelMap = {
-    '取自站外': '取自站外',
-    '引用站内': '引用站内',
-    '自行拍摄': '自行拍摄',
-    'AI生成': 'AI生成',
-    '虚构演绎': '虚构演绎，故事经历',
-    '投资观点': '投资观点，仅供参考',
-    '健康医疗': '健康医疗分享，仅供参考',
-  };
+/**
+ * 读取作品声明各选项的 DOM 实勾状态。找不到的选项不进 map（未知≠未勾，
+ * 由 summarizeDeclarations 如实报未核验）。选择器未经登录态实测（无 cookie），
+ * 覆盖原生 checkbox / aria-checked / arco checked class 三种形态。
+ */
+async function readDeclarationStates(page) {
+  return page.evaluate((labels) => {
+    const states = {};
+    const candidates = [...document.querySelectorAll(
+      'label, .arco-checkbox, [class*="checkbox"], [role="checkbox"]')];
+    for (const [decl, label] of Object.entries(labels)) {
+      const el = candidates
+        .filter(c => (c.textContent || '').trim().startsWith(label))
+        .sort((a, b) => a.textContent.length - b.textContent.length)[0];
+      if (!el) continue;
+      const input = el.querySelector('input[type="checkbox"]')
+        || (el.tagName === 'INPUT' ? el : null);
+      states[decl] = Boolean(
+        (input && input.checked)
+        || el.getAttribute('aria-checked') === 'true'
+        || (input && input.getAttribute('aria-checked') === 'true')
+        || /checked/.test(el.className || ''));
+    }
+    return states;
+  }, DECLARATION_LABELS).catch(() => null);
+}
 
-  for (const decl of declarations) {
-    const fullLabel = labelMap[decl] || decl;
-    try {
-      const checkbox = page.locator(`text=${fullLabel}`).first();
-      await checkbox.scrollIntoViewIfNeeded().catch(() => {});
-      await checkbox.click({ timeout: 3000 });
-      await sleep(200, 400);
-    } catch {}
+async function clickDeclarationLabel(page, decl) {
+  const el = page.locator(`text=${DECLARATION_LABELS[decl] || decl}`).first();
+  await el.scrollIntoViewIfNeeded().catch(() => {});
+  await el.click({ timeout: 3000 });
+  await sleep(200, 400);
+}
+
+/**
+ * 设置作品声明为 requested（默认只勾 AI生成）：
+ * 先读实勾状态，已勾不点、预勾的非请求项（如取自站外）点掉，
+ * 再复读状态汇总回执；核验不过如实报 declarations_verified=false，不假报。
+ */
+async function setDeclarations(page, requested) {
+  const before = await readDeclarationStates(page);
+  const plan = planDeclarationClicks(before, requested);
+  for (const decl of [...plan.uncheck, ...plan.check]) {
+    try { await clickDeclarationLabel(page, decl); } catch {}
   }
+  const after = await readDeclarationStates(page);
+  return summarizeDeclarations(requested, after);
 }
 
 async function handleVideoCover(page, coverPath) {

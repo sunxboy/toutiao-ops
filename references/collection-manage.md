@@ -1,5 +1,7 @@
 # 合集管理
 
+> ⚠️ **Deprecated（2026-12-20 发布流程定稿）**：长片整片直传头条、不分集不建合集，发布流不再调用 collection create/list/add，`publish video --collection` 已移除。本页命令保留仅供历史合集维护。
+
 ## 概述
 
 独立合集管理命令：列出合集、创建合集、把已发布作品加入合集。发布视频时选合集（`publish video --collection`）见 `references/publish-video.md`。

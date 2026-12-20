@@ -1,5 +1,26 @@
 # Changelog
 
+## CLI 0.3.11 / SKILL 1.3.11 — 2026-12-20
+
+发布流程定稿（用户 + Gemini pqKjm80HLDJn）：声明只勾「AI生成」、
+长片整片直传、去分集去合集。先写失败测试
+（`test/declarations.test.js` 14 项）再实现，npm test 136 → 150 全绿：
+
+1. 新增 `cli/src/declarations.js`：`resolveDeclarations` 默认
+   `['AI生成']`（绝不默认取自站外），枚举校验、来源类互斥
+   （取自站外/引用站内/自行拍摄/AI生成 不可并存），非法开浏览器前抛错。
+2. `publish-video.js`：高级设置恒展开设声明——先读 DOM 实勾状态，
+   已勾不点（防点掉）、平台预勾的非请求项点掉，复读汇总回执
+   `declarations_requested/applied/extra_checked/verified`，
+   applied/verified 只认实勾核验。整片文件直传，不按 450MB 切分
+   （切分仅 Drive 存档）。话题 applied 仍只认页面 DOM 核验。
+3. 去合集：`publish video` 移除 `--collection` /
+   `--create-collection-if-missing`（传入抛错），回执
+   `collection:{name:null,bound:false}` 恒定兼容；
+   `collection list|create|add` 独立命令保留但文档标 deprecated。
+4. 未验证：登录态草稿声明实勾核验未跑（无 cookie），
+   实勾读取覆盖原生 checkbox/aria-checked/arco checked class。
+
 ## CLI 0.3.10 / SKILL 1.3.10 — 2026-12-16
 
 晋升#5 `proxy_bridge_not_listening`：代理桥 127.0.0.1:18080 写死无探测，

@@ -21,9 +21,7 @@ toutiao-ops publish video --title "视频标题" --file "/path/to/video.mp4"
 | `--cover` | 否 | - | 自定义封面图片路径；不提供则自动选择推荐封面 |
 | `--description` | 否 | - | 视频简介/描述 |
 | `--gen-article` | 否 | false | 勾选「生成图文」获取额外图文创作收益 |
-| `--collection` | 否 | - | 添加至合集名称（只选**已有**合集；选不到抛错，不静默跳过。合集管理见 `references/collection-manage.md`） |
-| `--create-collection-if-missing` | 否 | false | 合集不存在时在选择弹窗内尝试新建（选择器未经真实登录态实测，失败抛错） |
-| `--declaration` | 否 | - | 作品声明，逗号分隔，可选项：`取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗` |
+| `--declaration` | 否 | `AI生成` | 作品声明，逗号分隔；**默认只勾「AI生成」**，绝不默认「取自站外」；来源类互斥（取自站外/引用站内/自行拍摄/AI生成 不可并存），可选项：`取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗`。去合集：`--collection` 已移除（传入报错），长片整片直传不切分 |
 | `--visibility` | 否 | `public` | 谁可以看：`public`（所有人）/ `fans`（粉丝）/ `private`（仅自己） |
 | `--draft` | 否 | false | 存为草稿而非直接发布（v0.3.4：存后进草稿箱按标题+时长核验并截图） |
 | `--duration-s` | 否 | ffprobe 读 `--file` | 草稿核验用的视频时长（秒） |
@@ -35,21 +33,14 @@ toutiao-ops publish video --title "视频标题" --file "/path/to/video.mp4"
 # 基础发布
 toutiao-ops publish video --title "我的视频" --file "/path/to/video.mp4"
 
-# 完整参数（含多话题与合集）
+# 完整参数（整片直传、声明默认只勾 AI生成）
 toutiao-ops publish video \
   --title "户外探险记录" \
   --file "/path/to/video.mov" \
   --cover "/path/to/cover.jpg" \
   --topics "户外运动,探险,露营" \
   --description "记录一次精彩的户外探险..." \
-  --gen-article \
-  --collection "户外系列" \
-  --declaration "自行拍摄" \
   --visibility public
-
-# 合集不存在时尝试新建
-toutiao-ops publish video --title "系列第一集" --file "/path/to/ep1.mp4" \
-  --collection "软件开发的未来" --create-collection-if-missing --draft
 
 # 存草稿
 toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
@@ -65,7 +56,7 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 6. 处理封面：上传自定义封面或从推荐封面中选择（含多步确认对话框）
 7. 填写简介、勾选生成图文（如指定）
 8. 展开高级设置（如果折叠状态）
-9. 设置合集（已有合集精确选择并核验选中；`--create-collection-if-missing` 时弹窗内尝试新建）、作品声明、可见性（如指定）
+9. 设置作品声明（默认只勾「AI生成」：读 DOM 实勾状态，已勾不点、预勾的非请求项点掉，复读核验）、可见性（如指定）；不绑合集
 10. 点击「发布」/「存草稿」按钮，并核验已离开上传页（防假成功）
 11. 存草稿时（v0.3.4）：进入草稿箱 `https://mp.toutiao.com/profile_v4/manage/draft`，等列表加载完成（「共 N 条内容」N>0、条目已渲染、连续两次快照一致，而不是 0 条占位，最长 90 秒），按标题 + 时长（±2 秒）定位该条，整页截图
 
@@ -80,7 +71,11 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
   "topics_requested": ["户外运动", "探险", "露营"],
   "topics_applied": ["户外运动", "探险"],
   "topics_skipped": [{ "topic": "露营", "reason": "not_confirmed_in_dom" }],
-  "collection": { "name": "户外系列", "bound": true },
+  "declarations_requested": ["AI生成"],
+  "declarations_applied": ["AI生成"],
+  "declarations_extra_checked": [],
+  "declarations_verified": true,
+  "collection": { "name": null, "bound": false },
   "draft_id": null
 }
 ```
@@ -88,7 +83,8 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 - `topics_requested`：去重后实际尝试填写的话题；不合法的原始话题（过长/含特殊字符等）在填写前被拒绝并以 `topic_rejected` 记到 stderr，不进入 requested。
 - `topics_applied`：**只认 DOM 证据**——下拉关闭后页面仍显示 `#话题` 才算填上。
 - `topics_skipped`：未填上的话题及原因，如 `platform_cap_<n>`（达到平台上限）、`not_confirmed_in_dom`、`fill_failed: ...`。不得把 skipped 说成已添加。
-- `collection.bound`：只在页面核验合集已选中后为 `true`；未指定 `--collection` 时 `name` 为 `null`、`bound` 为 `false`。注意发布时 bound=true 也不保证真正入集（见下方平台限制），须以 `collection list` 核数为准。
+- `declarations_applied/verified`：只认 DOM 实勾核验（请求项全实勾且无额外实勾才 verified=true）；读不到状态如实 false，不假报。登录态实勾核验未实测（无 cookie）。
+- `collection`：去合集后恒 `{name:null, bound:false}`，仅兼容旧回执消费者。
 - `draft_id`：平台存草稿不返回草稿 ID（2026-12 实测）。v0.3.4 起草稿箱核验时若能从该条的链接参数（pgc_id/item_id/id…）或 data-*id 属性取到 ID 则返回，取不到如实 `null`，不要编造。`action` 为 `draft_saved` 只表示草稿已保存。
 - 存草稿额外回执（v0.3.4）：`draft_verified`（标题与时长都在草稿箱匹配才为 true）、`draft_screenshot`（草稿箱截图路径）、`draft_box_url`、`draft_verification`（`title_match`、`duration_match`、`expected_duration`、`matched`、`same_title_count`、`list_count`、`reason`：matched / title_not_found / duration_mismatch_or_unknown / list_not_loaded / verify_error）。核验失败不代表草稿没存上，只表示未能独立确认。可直接作为 en-video-dub-toutiao `pipeline_state.py transition --to DRAFTED --draft-verified-by` 的输入。
 
