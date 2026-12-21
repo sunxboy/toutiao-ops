@@ -1,5 +1,15 @@
 # Changelog
 
+## CLI 0.3.12 / SKILL 1.3.12 — 2026-12-21
+
+Gemini review DUwSJJhaKMEu 文档修复（无代码逻辑变更，npm test 150 全绿）：
+SKILL 命令表去除已移除的 --collection/--create-collection-if-missing
+并标 collection 命令 deprecated、文末补版本与参考节；
+references/publish-video.md 的 CanAddToAlbum/合集弹窗存量段落
+收敛为一行指针到 collection-manage.md；声明逻辑文档与
+cli/src/declarations.js 对齐，并注明 declarations_verified
+下游门禁（不是 true 不得继续发布流程）。
+
 ## CLI 0.3.11 / SKILL 1.3.11 — 2026-12-20
 
 发布流程定稿（用户 + Gemini pqKjm80HLDJn）：声明只勾「AI生成」、

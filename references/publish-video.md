@@ -83,7 +83,7 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 - `topics_requested`：去重后实际尝试填写的话题；不合法的原始话题（过长/含特殊字符等）在填写前被拒绝并以 `topic_rejected` 记到 stderr，不进入 requested。
 - `topics_applied`：**只认 DOM 证据**——下拉关闭后页面仍显示 `#话题` 才算填上。
 - `topics_skipped`：未填上的话题及原因，如 `platform_cap_<n>`（达到平台上限）、`not_confirmed_in_dom`、`fill_failed: ...`。不得把 skipped 说成已添加。
-- `declarations_applied/verified`：只认 DOM 实勾核验（请求项全实勾且无额外实勾才 verified=true）；读不到状态如实 false，不假报。登录态实勾核验未实测（无 cookie）。
+- `declarations_applied/verified`：只认 DOM 实勾核验（请求项全实勾且无额外实勾才 verified=true）；读不到状态如实 false，不假报。登录态实勾核验未实测（无 cookie）。下游（en-video Stage 6）以此为门禁：verified 不是 true 不得继续发布流程，人工核对只勾「AI生成」并记录后才可继续。声明解析/互斥/点击规划逻辑以 `cli/src/declarations.js` 为准（默认只勾「AI生成」、来源类取自站外/引用站内/自行拍摄/AI生成 互斥、已勾不点/预勾非请求项点掉）。
 - `collection`：去合集后恒 `{name:null, bound:false}`，仅兼容旧回执消费者。
 - `draft_id`：平台存草稿不返回草稿 ID（2026-12 实测）。v0.3.4 起草稿箱核验时若能从该条的链接参数（pgc_id/item_id/id…）或 data-*id 属性取到 ID 则返回，取不到如实 `null`，不要编造。`action` 为 `draft_saved` 只表示草稿已保存。
 - 存草稿额外回执（v0.3.4）：`draft_verified`（标题与时长都在草稿箱匹配才为 true）、`draft_screenshot`（草稿箱截图路径）、`draft_box_url`、`draft_verification`（`title_match`、`duration_match`、`expected_duration`、`matched`、`same_title_count`、`list_count`、`reason`：matched / title_not_found / duration_mismatch_or_unknown / list_not_loaded / verify_error）。核验失败不代表草稿没存上，只表示未能独立确认。可直接作为 en-video-dub-toutiao `pipeline_state.py transition --to DRAFTED --draft-verified-by` 的输入。
@@ -94,5 +94,5 @@ toutiao-ops publish video --title "草稿" --file "/path/to/video.mp4" --draft
 - 大文件上传时间较长，请确保网络稳定
 - 不提供封面时自动从「建议的封面」中选择第一个
 - 高级设置区域可能为折叠状态，程序会自动展开
-- ⚠️ 平台限制（2026-12-12 实测）：`CanAddToAlbum=false`（2026-12-13 全量复查：原因为「仅我可见的视频不能被添加到合集」，与 reviewInfo.status=3 对应；较早同类视频多为 true，非取自站外永久禁止），加入合集会被剥离为 0 集。发布回执 bound=true 后仍须 `collection list` 核数，不得假报已入集。详见 `references/collection-manage.md`。
-- ✅ 多话题已登录态实测（2026-12-13）：平台上限恰为 10 个（页面提示「还可以添加N个话题」，填满后 N=0）；10 个话题逐个填写全部有官方联想、DOM chip 核验通过。注意话题 input 填入首个后 placeholder 变空且缩至 2px，须用 `input.arco-input-tag-input` 选择器 + focus（已修复）。弹窗内新建合集仍未实测。
+- 合集已退出发布流（deprecated）；CanAddToAlbum 等存量合集事项见 `references/collection-manage.md`。
+- ✅ 多话题已登录态实测（2026-12-13）：平台上限恰为 10 个（页面提示「还可以添加N个话题」，填满后 N=0）；10 个话题逐个填写全部有官方联想、DOM chip 核验通过。注意话题 input 填入首个后 placeholder 变空且缩至 2px，须用 `input.arco-input-tag-input` 选择器 + focus（已修复）。
