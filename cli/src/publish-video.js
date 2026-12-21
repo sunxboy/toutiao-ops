@@ -11,7 +11,7 @@ const UPLOAD_URL = 'https://mp.toutiao.com/profile_v4/xigua/upload-video';
  * 流程：上传视频 -> 等待上传完成 -> 填写基本信息 -> 高级设置 -> 发布/存草稿。
  */
 export async function publishVideo(opts) {
-  // v0.3.11 定稿：去合集 + 声明默认只勾 AI生成；参数错误在开浏览器前拦截
+  // 去合集（v0.3.11）+ 声明默认不勾任何选项（v0.3.14）；参数错误在开浏览器前拦截
   assertNoCollectionInPublishFlow(opts);
   const requestedDeclarations = resolveDeclarations(opts.declaration);
   const { context, page } = await launchBrowser(opts);
@@ -137,7 +137,7 @@ export async function publishVideo(opts) {
     // 整片直传（长片不拆分、不绑合集）；高级设置恒展开以设置作品声明
     await expandAdvancedSettings(page);
 
-    // ── 作品声明：默认只勾「AI生成」，DOM 实勾核验进回执 ──
+    // ── 作品声明：默认不勾任何选项（含点掉平台预勾），DOM 实勾核验进回执 ──
     const declarationSummary = await setDeclarations(page, requestedDeclarations);
     console.error(JSON.stringify({ step: 'declarations', ...declarationSummary }));
     await sleep(300, 500);
@@ -336,9 +336,11 @@ async function clickDeclarationLabel(page, decl) {
 }
 
 /**
- * 设置作品声明为 requested（默认只勾 AI生成）：
- * 先读实勾状态，已勾不点、预勾的非请求项（如取自站外）点掉，
- * 再复读状态汇总回执；核验不过如实报 declarations_verified=false，不假报。
+ * 设置作品声明为 requested（默认 []，不勾任何选项）：
+ * 先读点击前实勾状态（进回执 declarations_initial_checked，
+ * 区分平台预勾与脚本点掉），已勾的请求项不点、未请求的已勾项
+ * 全部点掉（含平台预勾），再复读状态汇总回执；
+ * 核验不过如实报 declarations_verified=false，不假报。
  */
 async function setDeclarations(page, requested) {
   const before = await readDeclarationStates(page);
@@ -347,7 +349,7 @@ async function setDeclarations(page, requested) {
     try { await clickDeclarationLabel(page, decl); } catch {}
   }
   const after = await readDeclarationStates(page);
-  return summarizeDeclarations(requested, after);
+  return summarizeDeclarations(requested, after, before);
 }
 
 async function handleVideoCover(page, coverPath) {

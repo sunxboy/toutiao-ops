@@ -1,5 +1,28 @@
 # Changelog
 
+## CLI 0.3.14 / SKILL 1.3.14 — 2026-12-22
+
+作品声明规则变更（用户 2026-12-22「作品声明不要勾选任何选项」，
+取代 v0.3.11 的只勾「AI生成」）。先写失败测试
+（`test/declarations.test.js` 14 → 22 项）再实现，
+npm test 150 → 158 全绿：
+
+1. `cli/src/declarations.js`：`resolveDeclarations` 默认 `[]`
+   （未传/空皆不勾任何选项）；显式 `--declaration` 仍支持，
+   枚举校验、来源类互斥不变，非法开浏览器前抛错。
+2. `publish-video.js`：发布流点掉全部未请求的已勾项
+   （默认即含平台预勾在内的任何选项都不留），
+   已勾的请求项不点；回执默认
+   `declarations_requested/applied/extra_checked` 皆 `[]`。
+3. 回执新增 `declarations_initial_checked`：点击前 DOM 实勾列表
+   （区分平台预勾与脚本点掉；读不到记 `null`，区别于确无预勾的 `[]`）。
+   `declarations_verified=true` 要求复读完整（全部选项都读到）
+   且实勾与请求一致、无额外实勾——默认 [] 时空/部分读数
+   不是「全未勾」证据，不假报。
+4. 文档同步 SKILL.md / README.md / references/publish-video.md；
+   `cli/index.js` 版本号对齐 0.3.14（此前滞留 0.3.10）。
+   未验证：登录态 live 核验本次未跑（父任务执行）。
+
 ## CLI 0.3.13 / SKILL 1.3.13 — 2026-12-21
 
 Gemini review CCMBInWfxms1 文档边角（无代码逻辑变更，npm test 150 全绿）：

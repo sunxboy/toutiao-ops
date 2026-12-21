@@ -18,7 +18,7 @@ const program = new Command();
 program
   .name('toutiao')
   .description('今日头条创作者平台运营自动化工具')
-  .version('0.3.10')
+  .version('0.3.14')
   .option('--account <name>', '指定操作的账号（默认 default）', 'default');
 
 // ── auth ──
@@ -127,7 +127,7 @@ publish
   .option('--cover <path>', '封面图片路径')
   .option('--description <desc>', '视频简介')
   .option('--gen-article', '勾选"生成图文"获取额外图文创作收益')
-  .option('--declaration <items>', '作品声明，逗号分隔（默认只勾 AI生成，来源类互斥）: 取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗')
+  .option('--declaration <items>', '作品声明，逗号分隔（默认不勾任何选项；显式指定时来源类互斥）: 取自站外,引用站内,自行拍摄,AI生成,虚构演绎,投资观点,健康医疗')
   .option('--visibility <mode>', '谁可以看: public / fans / private', 'public')
   .option('--draft', '存为草稿而非直接发布（存后进草稿箱按标题+时长核验，返回 draft_verified/草稿箱截图）')
   .option('--duration-s <seconds>', '草稿核验用的视频时长秒（默认 ffprobe 读 --file）')

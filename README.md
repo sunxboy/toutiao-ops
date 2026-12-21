@@ -83,7 +83,7 @@ toutiao-ops/
         ├── analytics.js        # 数据分析（作品/粉丝/收益/单作品）
         ├── collection-manage.js # 合集管理（list/create/add，deprecated）
         ├── topics.js           # 多话题解析/校验/回执汇总
-        ├── declarations.js         # 作品声明解析/校验（默认只勾 AI生成，v0.3.11）
+        ├── declarations.js         # 作品声明解析/校验（默认不勾任何选项，v0.3.14）
         ├── proxy-bridge.js         # 本地代理桥探测（v0.3.10）
         ├── session-store.js        # 登录态加密备份/恢复（v0.3.4）
         ├── draft-verify.js         # 存草稿后草稿箱核验（v0.3.4，draft_id 恒 null）
@@ -192,6 +192,16 @@ npx toutiao-ops auth list
 ## License
 
 MIT
+
+## CLI v0.3.14 / SKILL v1.3.14（2026-12-22）
+
+- 作品声明规则变更（用户 2026-12-22）：默认不勾选任何选项，
+  取代 v0.3.11 的只勾「AI生成」；平台预勾项一律点掉，
+  显式 `--declaration` 仍支持（枚举/来源类互斥校验不变）。
+  回执新增 `declarations_initial_checked`（点击前实勾列表，
+  读不到记 null），默认回执 requested/applied/extra_checked 皆 []，
+  `declarations_verified` 只认完整 DOM 复读核验。
+  先写失败测试，npm test 150 → 158 全绿；登录态 live 核验待跑。
 
 ## CLI v0.3.13 / SKILL v1.3.13（2026-12-21）
 
