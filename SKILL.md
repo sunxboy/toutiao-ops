@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.12
+version: 1.3.13
 icon: 📰
 metadata:
   clawdbot:
@@ -40,7 +40,7 @@ toutiao-ops auth list
 
 ## 执行规则
 
-- 任何操作前先执行 `toutiao-ops auth check` 确认登录状态（CLI ≥0.3.9 快速失败口径：无本地会话不启动浏览器——有加密备份先恢复再检查、无备份立即回 `reason=no_local_session`；代理/网络/超时回 `reason=proxy_error|network_error|timeout` 不误报会话失效；确认未登录回 `reason=session_invalid` 并尝试备份恢复，回执 `restored_from_backup`）
+- 任何操作前先执行 `toutiao-ops auth check` 确认登录状态（CLI >=0.3.9 快速失败口径：无本地会话不启动浏览器——有加密备份先恢复再检查、无备份立即回 `reason=no_local_session`；代理/网络/超时回 `reason=proxy_error|network_error|timeout` 不误报会话失效；确认未登录回 `reason=session_invalid` 并尝试备份恢复，回执 `restored_from_backup`）
 - 恢复失败仍未登录（回执提示需要新 cookie）时，再执行 `toutiao-ops auth login`（扫码，或 `--cookies <文件>`），将输出的二维码截图展示给用户扫码
 - 发布类操作使用浏览器自动化（模拟真人），数据类操作使用浏览器内 API
 - **文章标题必须控制在 2~30 个字以内**，超出会被自动截断。生成标题时务必精炼，确保不超过 30 字
@@ -112,7 +112,7 @@ toutiao-ops auth list
 - 作品声明（v0.3.11）：默认且仅勾「AI生成」，绝不默认带「取自站外」；`--declaration` 显式指定时校验枚举与来源类互斥（取自站外/引用站内/自行拍摄/AI生成 不可并存），非法在开浏览器前抛错。设置时先读 DOM 实勾状态：已勾不点（防点掉）、平台预勾的非请求项点掉，复读后回执 `declarations_requested/applied/extra_checked/verified`，applied/verified 只认实勾核验，读不到状态如实 verified=false。登录态实勾核验未实测（无 cookie），选择器覆盖原生 checkbox/aria-checked/arco checked class。
 - 去合集（v0.3.11）：长片整片直传头条（不按 450MB 切分，切分仅 Drive 存档），`publish video` 不再接受 `--collection`/`--create-collection-if-missing`（传入抛错）；回执 `collection:{name:null,bound:false}` 恒定保留兼容。`collection list|create|add` 独立命令保留但 deprecated，发布流不调用。
 - 合集平台限制（CanAddToAlbum 等存量合集事项）见 `references/collection-manage.md`，发布流不涉及。
-- ⚠️ 存草稿平台不返回 `draft_id`（5 条任务复现）。CLI ≥0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图。**v0.3.5 回执契约**：`draft_id` 恒为 `null`（显式字段，永不编造、永不拿条目 ID 冒充），列表里取到的条目 ID 以 `draft_item_id` 呈现；回执字段 `draft_id/draft_item_id/draft_verified/draft_screenshot/draft_box_url/draft_verification` 恒齐全，下游 `publish_result` 可原样抄录。草稿路径 `draft_verified` 恒 boolean（核验失败/异常为 false，不得据此进已核验状态，更不等于已发布），非草稿路径为 `null`（不适用）；`draft_verification` 证据字段恒齐全（title_match/duration_match/expected_duration/matched/same_title_count/list_count/reason，缺失如实 null/false）。图文/微头条草稿未做草稿箱核验，`draft_verified:false` + reason `draft_box_not_verified`。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
+- 注意：存草稿平台不返回 `draft_id`（5 条任务复现）。CLI >=0.3.4 存草稿后进草稿箱，等列表加载完成（非 0 条占位），按标题+时长定位该条并截图。**v0.3.5 回执契约**：`draft_id` 恒为 `null`（显式字段，永不编造、永不拿条目 ID 冒充），列表里取到的条目 ID 以 `draft_item_id` 呈现；回执字段 `draft_id/draft_item_id/draft_verified/draft_screenshot/draft_box_url/draft_verification` 恒齐全，下游 `publish_result` 可原样抄录。草稿路径 `draft_verified` 恒 boolean（核验失败/异常为 false，不得据此进已核验状态，更不等于已发布），非草稿路径为 `null`（不适用）；`draft_verification` 证据字段恒齐全（title_match/duration_match/expected_duration/matched/same_title_count/list_count/reason，缺失如实 null/false）。图文/微头条草稿未做草稿箱核验，`draft_verified:false` + reason `draft_box_not_verified`。时长默认 ffprobe 读 `--file`，可 `--duration-s` 指定。
 
 ## 登录态持久化（CLI v0.3.4，2026-12-14）
 
@@ -120,10 +120,10 @@ toutiao-ops auth list
 - `auth check`（v0.3.9 晋升#4）：先本地会话预检（browser-data 存在且非空）。无本地会话 → 不启动浏览器，有备份先恢复再检查一次，无备份/`--no-restore` 立即 `reason=no_local_session` 提示新 cookie；有本地会话但导航抛代理/网络/超时异常 → `reason=proxy_error|network_error|timeout` 分类返回、不做无谓恢复；确认未登录 `reason=session_invalid` 才备份恢复再检查，恢复失败或备份会话也过期才提示需要新 cookie。auth check 导航时限 45s（登录流程仍 120s）。
 - 代理桥探测（v0.3.10 晋升#5）：启动浏览器前探测本地 CONNECT 桥（默认 `127.0.0.1:18080`，`TOUTIAO_OPS_PROXY` 可覆盖、`off` 直连）：TCP+CONNECT 区分未监听 `not_listening` 与假死 `upstream_dead`（监听但上游不通），失败抛 `PROXY_BRIDGE_DOWN` 并给出重启路径（`proxybridge.py`），不误报登录失效、不静默杀进程；仅显式 `TOUTIAO_OPS_PROXY_AUTORESTART=1` 时自动启动桥脚本并复探一次。
 - `.secrets` 不进 git（仓库 `.gitignore` 排除 `.secrets/`、`*.enc`、`*.key`）、不上传 Drive、日志只打印路径与字节数，绝不打印会话或密钥内容。`auth forget` 用 shred 删除。
-- ✅ 多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。
-- 🔐 加密备份同步边界：跨机/跨沙箱同步时只同步 `.enc` 加密备份文件本身，密钥 `toutiao.key` 必须走单独安全通道传递，绝不与 `.enc` 同包/同仓/同云盘目录（同处即等于明文会话）。
+- 已实测：多话题 --topics 已登录态实测（2026-12-13）：平台上限 10 个，10 话题逐个填写 DOM 核验全过（input 选择器 arco-input-tag-input）。
+- 加密备份同步边界：跨机/跨沙箱同步时只同步 `.enc` 加密备份文件本身，密钥 `toutiao.key` 必须走单独安全通道传递，绝不与 `.enc` 同包/同仓/同云盘目录（同处即等于明文会话）。
 
 ## 版本与参考
 
-- 当前版本：CLI v0.3.12 / SKILL v1.3.12（文档同步：命令表去已移除参数、合集存量事项收敛到 `references/collection-manage.md`；声明逻辑以 `cli/src/declarations.js` 为准——默认只勾「AI生成」、来源类互斥、回执 `declarations_verified` 只认 DOM 实勾核验）。
+- 当前版本：CLI v0.3.13 / SKILL v1.3.13（README 同步至 v0.3.12 口径：目录树补 declarations/proxy-bridge/session-store/draft-verify、命令表合集标 deprecated 并补 comment delete 与 auth backup/restore/forget；SKILL 易乱码符号改纯文本。声明逻辑以 `cli/src/declarations.js` 为准——默认只勾「AI生成」、来源类互斥、回执 `declarations_verified` 只认 DOM 实勾核验）。
 - 发布视频细节见 `references/publish-video.md`；合集（deprecated）见 `references/collection-manage.md`；评论见 `references/comment-manage.md`。

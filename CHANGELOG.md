@@ -1,5 +1,14 @@
 # Changelog
 
+## CLI 0.3.13 / SKILL 1.3.13 — 2026-12-21
+
+Gemini review CCMBInWfxms1 文档边角（无代码逻辑变更，npm test 150 全绿）：
+README 同步至 v0.3.12 口径——目录树补 declarations.js /
+proxy-bridge.js / session-store.js / draft-verify.js，命令表
+合集三命令标 deprecated、补 comment delete 与
+auth backup/restore/forget；SKILL 易乱码符号改纯文本
+（>=/注意/已实测/无图标），防跨环境 UTF-8 渲染乱码。
+
 ## CLI 0.3.12 / SKILL 1.3.12 — 2026-12-21
 
 Gemini review DUwSJJhaKMEu 文档修复（无代码逻辑变更，npm test 150 全绿）：

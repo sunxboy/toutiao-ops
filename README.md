@@ -81,8 +81,12 @@ toutiao-ops/
         ├── content-manage.js   # 作品列表
         ├── comment-manage.js   # 评论列表/一级自评/回复/点赞
         ├── analytics.js        # 数据分析（作品/粉丝/收益/单作品）
-        ├── collection-manage.js # 合集管理（list/create/add）
+        ├── collection-manage.js # 合集管理（list/create/add，deprecated）
         ├── topics.js           # 多话题解析/校验/回执汇总
+        ├── declarations.js         # 作品声明解析/校验（默认只勾 AI生成，v0.3.11）
+        ├── proxy-bridge.js         # 本地代理桥探测（v0.3.10）
+        ├── session-store.js        # 登录态加密备份/恢复（v0.3.4）
+        ├── draft-verify.js         # 存草稿后草稿箱核验（v0.3.4，draft_id 恒 null）
         └── inspiration.js      # 创作灵感
 ```
 
@@ -155,6 +159,9 @@ npx toutiao-ops auth list
 | `auth login` | 扫码登录 |
 | `auth login --cookies <文件>` | 导入 Netscape 格式 Cookie 文件登录 |
 | `auth logout` | 退出登录 |
+| `auth backup` | 加密备份登录会话（login 成功后自动） |
+| `auth restore` | 从加密备份恢复会话（check 未登录时自动尝试） |
+| `auth forget` | shred 删除加密备份与密钥 |
 | `auth list` | 列出所有账号 |
 | `publish article` | 发布文章 |
 | `publish video` | 发布视频 |
@@ -164,13 +171,14 @@ npx toutiao-ops auth list
 | `comment post` | 自己已发布作品下一级自评（--article-id/--url 二选一，--dry-run 先行，视频页已实测） |
 | `comment reply` | 回复评论 |
 | `comment like` | 点赞评论 |
+| `comment delete` | 删除自己的一级评论（仅视频作品/纯文字，v0.3.7） |
 | `analytics works` | 作品数据 |
 | `analytics fans` | 粉丝画像 |
 | `analytics income` | 收益数据 |
 | `analytics content-detail` | 单个作品详情 |
-| `collection list` | 列出合集（平台接口含真实集数，2026-12-13 登录态实测） |
-| `collection create <name>` | 创建合集（1-20 字，同名幂等；--description 简介、--cover 封面 1280x720，未实测） |
-| `collection add <合集> <作品ID...>` | 作品加入合集，逐个核验（未实测） |
+| `collection list` | 列出合集（deprecated，发布流不调用；平台接口含真实集数，2026-12-13 登录态实测） |
+| `collection create <name>` | 创建合集（deprecated；1-20 字，同名幂等；--description 简介、--cover 封面 1280x720，未实测） |
+| `collection add <合集> <作品ID...>` | 作品加入合集（deprecated），逐个核验（未实测） |
 | `inspiration` | 创作灵感 |
 
 详细参数请查阅 `references/` 目录下对应模块文档。
@@ -184,6 +192,15 @@ npx toutiao-ops auth list
 ## License
 
 MIT
+
+## CLI v0.3.13 / SKILL v1.3.13（2026-12-21）
+
+- Gemini review CCMBInWfxms1 文档边角：README 同步至 v0.3.12 口径
+  （目录树补 declarations.js/proxy-bridge.js/session-store.js/
+  draft-verify.js，命令表合集三命令标 deprecated、补 comment delete
+  与 auth backup/restore/forget）；SKILL 易乱码符号改纯文本。
+  无代码逻辑变更，npm test 150 全绿。v0.3.9–v0.3.12 明细见 CHANGELOG.md
+  （代理桥探测、声明只勾 AI生成+实勾核验、发布流去合集、文档同步）。
 
 ## CLI v0.3.8（2026-12-16）
 
