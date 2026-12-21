@@ -132,7 +132,7 @@ export function restoreSession(opts = {}) {
   const stage = mkdtempSync(join(parent, '.toutiao-ops-restore-'));
   try {
     const r = runBash(
-      `openssl enc -d ${OPENSSL_ARGS} -pass "file:$KEY" -in "$IN" | tar -C "$STAGE" -xzf -`,
+      `openssl enc -d ${OPENSSL_ARGS} -pass "file:$KEY" -in "$IN" | tar --no-same-owner -C "$STAGE" -xzf -`,
       { KEY: p.key, IN: p.backup, STAGE: stage },
     );
     if (!r.ok) return { ok: false, error: `解密/解包失败：${r.error}` };
