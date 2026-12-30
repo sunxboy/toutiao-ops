@@ -1,7 +1,7 @@
 ---
 name: 今日头条运营大师
 description: 今日头条创作者平台全流程运营自动化。支持多账号管理、登录管理、文章/视频/微头条发布、作品管理、评论管理、数据分析、创作灵感获取。使用浏览器自动化模拟真人操作发布内容，浏览器内 API 获取数据。当用户需要运营头条号、发布内容、查看数据或管理评论时使用此技能。
-version: 1.3.14
+version: 1.3.15
 icon: 📰
 metadata:
   clawdbot:
@@ -125,5 +125,5 @@ toutiao-ops auth list
 
 ## 版本与参考
 
-- 当前版本：CLI v0.3.14 / SKILL v1.3.14（2026-12-22 作品声明默认不勾任何选项，取代只勾「AI生成」；回执新增 `declarations_initial_checked`。声明逻辑以 `cli/src/declarations.js` 为准——默认 []、显式指定来源类互斥、回执 `declarations_verified` 只认完整 DOM 实勾核验）。
+- 当前版本：CLI v0.3.15 / SKILL v1.3.15（2026-12-30 视频上传等待上限 40→150 分钟，多 GB 整片慢出口不再超时，用户确认；2026-12-22 作品声明默认不勾任何选项，取代只勾「AI生成」；回执新增 `declarations_initial_checked`。声明逻辑以 `cli/src/declarations.js` 为准——默认 []、显式指定来源类互斥、回执 `declarations_verified` 只认完整 DOM 实勾核验）。
 - 发布视频细节见 `references/publish-video.md`；合集（deprecated）见 `references/collection-manage.md`；评论见 `references/comment-manage.md`。

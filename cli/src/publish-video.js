@@ -243,7 +243,7 @@ export async function publishVideo(opts) {
 }
 
 async function waitForUpload(page) {
-  const maxWait = 40 * 60 * 1000; // LOCAL PATCH 2026-12-07: slow egress ~400KB/s, 545MB needs >20min
+  const maxWait = 150 * 60 * 1000; // 2026-12-30 user-confirmed: slow egress ~400KB/s, 2.86GB whole film needs >40min (was 40)
   const start = Date.now();
   let resumeCount = 0;
 
@@ -271,7 +271,7 @@ async function waitForUpload(page) {
     await sleep(2000, 4000);
   }
 
-  throw new Error('视频上传超时（40 分钟）');
+  throw new Error('视频上传超时（150 分钟）');
 }
 
 /**

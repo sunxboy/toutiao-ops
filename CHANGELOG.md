@@ -1,5 +1,15 @@
 # Changelog
 
+## CLI 0.3.15 / SKILL 1.3.15 — 2026-12-30
+
+视频上传等待上限 40→150 分钟（用户 2026-12-30 确认）。慢出口
+（约 400KB/s）下 2.86GB 整片（cNn7L4-tmKs，2:15:30）两次撞
+40 分钟上限超时、断点续传未见效；`cli/src/publish-video.js`
+waitForUpload maxWait 与超时文案两行改 150 分钟后，实测约
+28 分钟传完存草稿（draft_verified、声明 [] 核验、10/10 话题）。
+npm test 158 全绿。版本号同步 SKILL.md / cli/package.json /
+cli/index.js / README.md。
+
 ## CLI 0.3.14 / SKILL 1.3.14 — 2026-12-22
 
 作品声明规则变更（用户 2026-12-22「作品声明不要勾选任何选项」，
